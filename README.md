@@ -48,8 +48,8 @@ mov-to-fan-count -v "path/to/video.mp4" -o output
 
 ## Windows exe 版（Python 不要 / オフライン動作）
 
-Python をインストールしない PC で使う場合、[GitHub Releases](releases) の
-`mov-to-fan-count-v1.0.0-win64.zip` をダウンロードして使う。
+Python をインストールしない PC で使う場合、[GitHub Releases](https://github.com/tyanotyanosi/umaumafancount-mp4tocsv/releases) の
+`mov-to-fan-count-v1.1.0-win64.zip` をダウンロードして使う。
 
 - exe 版は **v1.0.0 以降** のリリースから公開される
   （v0.0.x のリリースは旧アーキテクチャ時代のソース配布で、exe は含まれない）
@@ -120,7 +120,7 @@ OCR の誤読（例: 「のびた」→「のび太」）を、ユーザ定義�
 
 - 定義ファイル: `config/name_mapping.json`（ユーザが編集、JSON 形式）
 - 有効化・閾値: `config/settings.yaml` の `name_mapping` セクション
-  - `enable: true`、`edit_distance_threshold: 2`（近似一致のレーベンシュタイン距離）
+  - `enable: false` が同梱の既定値（`true` に変更すると有効）、`edit_distance_threshold: 2`（近似一致のレーベンシュタイン距離）
   - `warn_on_approx: true`（近似一致時に警告を出力）
   - `unmapped_action: suggest` / `keep` / `drop`
 - 近似一致は警告を出力、`suggest` では未マッピング検知は集計に含まれない
@@ -173,7 +173,7 @@ ocr:
 
 name_mapping:
   file: "config/name_mapping.json"
-  enable: true
+  enable: false           # 同梱の既定値（有効にするには true に変更）
   edit_distance_threshold: 2
   warn_on_approx: true
   unmapped_action: "suggest"
