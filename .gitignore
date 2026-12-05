@@ -76,6 +76,7 @@ scripts/*
 !scripts/measure_tail.py
 !scripts/repro_gui_pause_crash.py
 !scripts/stack_names.py
+!scripts/verify.py
 
 # ローカルログ
 error.log
@@ -84,8 +85,11 @@ error.log
 # CI の test ジョブも同じ設定で走らせるため、conftest.py は git 管理対象。
 # （conftest.py を import する tests/test_conftest*.py も CI で実行可能）
 
-# 旧ゴールデンテスト資産（削除済み。make_golden.py による再生成を git 管理から除外）
-tests/golden/
+# ゴールデン資産は git 管理（固定された期待値こそが回帰ゲートの権威。
+# make_golden.py での再生成は検出器の意図的変更時だけコミットする）
+# ただしフレーム画像（PNG）はユーザー名等の個人情報が写り込むため git 管理から除外する。
+# フレーム欠如時はゴールデン検出テストが実行できないため、必要な場合は実動画からローカルで抽出すること。
+tests/golden/frames/
 
 # テスト生成ツール用の開発用ファイル（dot files + 状態/レポート）
 tests/.*

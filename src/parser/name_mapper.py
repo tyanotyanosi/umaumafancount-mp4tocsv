@@ -81,6 +81,12 @@ class NameMapper:
         self.warn_on_approx = warn_on_approx
         self.user_names = self.mapping.get("user_names", {})
         self.raw_to_user = self.mapping.get("raw_to_user", {})
+        # alias -> user_name の逆引き辞書。同じ alias が複数 user に属する場合は
+        # user_names の挿入順で最初の user を採用する（map の線形探索と同優先順位）。
+        self._alias_to_user: dict = {}
+        for user_name, entry in self.user_names.items():
+            for alias in entry.get("aliases", []):
+                self._alias_to_user.setdefault(alias, user_name)
         # unmapped_action="suggest" のとき、マッピングされなかった検知名を記録する。
         self.unmapped_names: list[str] = []
         # 近似一致時の警告メッセージ（``warn_on_approx=True``）を記録する。
@@ -96,10 +102,12 @@ class NameMapper:
             4. 一致なし → ``matched=False``（``unmapped_action`` に従う）
         """
         # 1. 完全一致（user_names の aliases 内）
-        for user_name, entry in self.user_names.items():
-            aliases = entry.get("aliases", [])
-            if raw_name in aliases:
-                return MappedName(user_name, raw_name, True, "exact", raw_name, None)
+        #    __init__ で構築した逆引き辞書で O(1) に判定する。
+        #    同一 alias の重複は挿入順最初の user_name を採用しており、
+        #    線形探索の先頭一致と優先順位が同一。
+        if raw_name in self._alias_to_user:
+            user_name = self._alias_to_user[raw_name]
+            return MappedName(user_name, raw_name, True, "exact", raw_name, None)
 
         # 2. 完全一致（raw_to_user）
         if raw_name in self.raw_to_user:

@@ -1,7 +1,6 @@
 import cv2
 import numpy as np
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass
@@ -9,8 +8,8 @@ class Card:
     """1枚のユーザカードの情報"""
     role: str                 # "member" | "leader"
     badge_box: tuple          # バッジのボックス (x, y, w, h)
-    name_box: Optional[tuple]  # ユーザ名 OCR 領域 (x, y, w, h) / 範囲外等で確定できない場合は None
-    fan_box: Optional[tuple]  # ファン数 OCR 領域 (x, y, w, h) / None
+    name_box: tuple | None  # ユーザ名 OCR 領域 (x, y, w, h) / 範囲外等で確定できない場合は None
+    fan_box: tuple | None  # ファン数 OCR 領域 (x, y, w, h) / None
 
 
 class CardDetector:
@@ -28,7 +27,16 @@ class CardDetector:
     ICON_TPL = "i_icon.png"
     LABEL_TPL = "fan_count_label.png"
 
-    def __init__(self, template_dir: str, settings: Optional[dict] = None):
+    BADGE_W = 124
+    BADGE_H = 37
+    PEAK_RADIUS = 40
+    NMS_RADIUS = 24
+    ANCHOR_PAD = 10
+    ICON_SEARCH_W = 600
+    LABEL_SEARCH_W = 400
+    LABEL_SEARCH_H = 150
+
+    def __init__(self, template_dir: str, settings: dict | None = None):
         settings = settings or {}
         cd = settings.get("card_detection", {})
         self.badge_threshold = float(cd.get("badge_match_threshold", 0.6))
@@ -102,45 +110,8 @@ class CardDetector:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         fh, fw = gray.shape[:2]
 
-        # ---- スケール決定 ----
-        s = 1.0
-        badges = []
-        if self.multi_scale:
-            # キャッシュを再利用（フレームサイズが同じ場合）
-            if self.scale_cache and self._scale is not None and \
-               self._scale_fw == fw and self._scale_fh == fh:
-                s = self._scale
-                badges = self._detect_at_scale(gray, s)
-            else:
-                s0, S = self._estimate_scale_prior(fw)
-                # 検出（Layer C: 粗→精、または Layer B: 直接）
-                if self.coarse_to_fine:
-                    approx = self._detect_coarse(gray, S, s0)
-                    if approx:
-                        badges_list, s_w = self._refine_fine(gray, approx, S, s0)
-                    else:
-                        badges_list, s_w = self._detect_badges_multiscale(gray, S, s0)
-                else:
-                    badges_list, s_w = self._detect_badges_multiscale(gray, S, s0)
-                # フルスウィープ [0.5, 2.0] フォールバック
-                if not badges_list:
-                    S_full = list(np.round(np.arange(0.5, 2.0 + 1e-9, self.scale_step), 6))
-                    badges_full, s_w_full = self._detect_badges_multiscale(gray, S_full, 1.0)
-                    if badges_full:
-                        badges_list = badges_full
-                        s_w = s_w_full
-                if badges_list:
-                    s = s_w
-                    badges = badges_list
-                else:
-                    s = 1.0
-                    badges = self._detect_badges(gray)
-                self._scale = s
-                self._scale_fw = fw
-                self._scale_fh = fh
-        else:
-            s = 1.0
-            badges = self._detect_badges(gray)
+        # ---- スケール決定・バッジ検出 ----
+        badges, s = self._resolve_badges(gray, fw, fh)
 
         # ---- 端除外・ソート・ max_cards ----
         badges = [b for b in badges if self._not_touching_edge(b, fw, fh)]
@@ -151,12 +122,14 @@ class CardDetector:
         for (bx, by, bw, bh, role) in badges:
             icon = self._find_anchor(
                 gray, "i_icon", self.icon_threshold,
-                x0=bx, y0=by - int(10 * s), x1=bx + int(600 * s), y1=by + bh + int(10 * s),
+                x0=bx, y0=by - int(self.ANCHOR_PAD * s), x1=bx + int(self.ICON_SEARCH_W * s),
+                y1=by + bh + int(self.ANCHOR_PAD * s),
                 s=s,
             )
             label = self._find_anchor(
                 gray, "label", self.label_threshold,
-                x0=bx, y0=by + bh - int(10 * s), x1=bx + int(400 * s), y1=by + int(150 * s),
+                x0=bx, y0=by + bh - int(self.ANCHOR_PAD * s),
+                x1=bx + int(self.LABEL_SEARCH_W * s), y1=by + int(self.LABEL_SEARCH_H * s),
                 s=s,
             )
 
@@ -182,6 +155,49 @@ class CardDetector:
 
         return cards
 
+    def _resolve_badges(self, gray, fw: int, fh: int) -> tuple:
+        """スケール決定〜バッジ検出を行い (badges, s) を返す。
+
+        multi_scale が False なら単一スケール (s=1.0) 検出。
+        multi_scale ならキャッシュ再利用 / 粗→精・多解像度 / フルスウィープ
+        フォールバックでスケールを決定し、検出後にキャッシュを更新する。
+        """
+        if not self.multi_scale:
+            return self._detect_badges(gray), 1.0
+        # キャッシュを再利用（フレームサイズが同じ場合）
+        if self.scale_cache and self._scale is not None and \
+           self._scale_fw == fw and self._scale_fh == fh:
+            s = self._scale
+            return self._detect_at_scale(gray, s), s
+        s0, S = self._estimate_scale_prior(fw)
+        # 検出（Layer C: 粗→精、または Layer B: 直接）
+        if self.coarse_to_fine:
+            approx = self._detect_coarse(gray, S, s0)
+            if approx:
+                badges_list, s_w = self._refine_fine(gray, approx, S, s0)
+            else:
+                badges_list, s_w = self._detect_badges_multiscale(gray, S, s0)
+        else:
+            badges_list, s_w = self._detect_badges_multiscale(gray, S, s0)
+        # フルスウィープ [0.5, 2.0] フォールバック
+        if not badges_list:
+            S_full = list(np.round(np.arange(0.5, 2.0 + 1e-9, self.scale_step), 6))
+            badges_full, s_w_full = self._detect_badges_multiscale(gray, S_full, 1.0)
+            if badges_full:
+                badges_list = badges_full
+                s_w = s_w_full
+        if badges_list:
+            s = s_w
+            badges = badges_list
+            self._scale = s
+            self._scale_fw = fw
+            self._scale_fh = fh
+        else:
+            # 全検出経路が空のときはキャッシュを更新しない（s=1.0 汚染防止）
+            s = 1.0
+            badges = self._detect_badges(gray)
+        return badges, s
+
     def _collect_scale_cands(self, gray, S: list, ox: int = 0, oy: int = 0) -> list:
         """スケール S 各 s でバッジ候補 [x, y, s, score_m, score_l] を収集する。
         ox/oy は局所窓のグローバル座標オフセット（_refine_fine 用）。"""
@@ -199,7 +215,7 @@ class CardDetector:
                               float(res_m[y, x]), self._sample(res_l, y, x)])
             for x, y, _sl in l_peaks:
                 gx, gy = ox + x, oy + y
-                if not self._close(cands, gx, gy, int(24 * s)):
+                if not self._close(cands, gx, gy, int(self.NMS_RADIUS * s)):
                     cands.append([gx, gy, s,
                                   self._sample(res_m, y, x), float(res_l[y, x])])
         return cands
@@ -221,8 +237,8 @@ class CardDetector:
         results = []
         for x, y, s, sm, sl in cands:
             role = "member" if sm >= sl else "leader"
-            bw = int(124 * s)
-            bh = int(37 * s)
+            bw = int(self.BADGE_W * s)
+            bh = int(self.BADGE_H * s)
             results.append((x, y, bw, bh, role))
         return results
 
@@ -263,7 +279,7 @@ class CardDetector:
 
     def _detect_badges_multiscale(self, gray, S: list, s0: float):
         """各スケールで matchTemplate → ピーク → 候補 → 勝者スケール → NMS。
-        返値: (badges, s_w) — badges は [(x, y, bw, bh, role)]、s_w は勝者スケール。"""
+        返値: (badges, s_w)。badges は [(x, y, bw, bh, role)]、s_w は勝者スケール。"""
         cands = self._collect_scale_cands(gray, S)
         if not cands:
             return [], None
@@ -306,7 +322,7 @@ class CardDetector:
 
     def _refine_fine(self, gray, approx: list, S: list, s0: float):
         """粗いバッジ位置からの局所窓内で精密検出。
-        返値: (badges, s_w) — badges は [(x, y, bw, bh, role)]。"""
+        返値: (badges, s_w)。badges は [(x, y, bw, bh, role)]。"""
         cands = []
         for ax, ay, as_, role in approx:
             r = int(self.refine_radius)
@@ -334,7 +350,7 @@ class CardDetector:
         peaks = []
         res = res.copy()
         h, w = res.shape
-        r = int(40 * s)
+        r = int(self.PEAK_RADIUS * s)
         while True:
             _mn, mx, _ml, xl = cv2.minMaxLoc(res)
             if mx < threshold:
@@ -346,7 +362,7 @@ class CardDetector:
 
     def _find_anchor(self, gray, tpl_name: str, threshold: float,
                      x0: int, y0: int, x1: int, y1: int,
-                     s: float = 1.0) -> Optional[tuple]:
+                     s: float = 1.0) -> tuple | None:
         """領域 [x0:x1, y0:y1] 内で tpl の最良一致を検出。ヒットすれば (x, y, w, h) を返す。
         s != 1.0 かつピラミッドに存在する場合はスケール済みテンプレートを使う。"""
         if s != 1.0 and s in self._pyramid and tpl_name in self._pyramid[s]:
@@ -384,9 +400,8 @@ class CardDetector:
 
     def _as_box(self, c, s: float = 1.0) -> tuple:
         """候補からバッジボックス (x, y, w, h) を生成。s でスケールする。"""
-        # s=1.0 で現行の (124, 37) と一致
-        w = int(124 * s) if s != 1.0 else 124
-        h = int(37 * s) if s != 1.0 else 37
+        w = int(self.BADGE_W * s)
+        h = int(self.BADGE_H * s)
         return (c[0], c[1], w, h)
 
     @staticmethod
@@ -413,7 +428,7 @@ class CardDetector:
         return x >= m and y >= m and (x + w) <= (fw - m) and (y + h) <= (fh - m)
 
     @staticmethod
-    def _clamp(x: int, y: int, w: int, h: int, fw: int, fh: int) -> Optional[tuple]:
+    def _clamp(x: int, y: int, w: int, h: int, fw: int, fh: int) -> tuple | None:
         x = max(0, int(x)); y = max(0, int(y))
         w = int(w); h = int(h)
         if x + w > fw:

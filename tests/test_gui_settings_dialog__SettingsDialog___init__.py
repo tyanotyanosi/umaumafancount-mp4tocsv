@@ -12,8 +12,8 @@ file, and builds the UI:
   (``resizable(False, False)``)
 - Step 3: ``self.settings_file`` set to ``data_path("config/settings.yaml")``
 - Step 4: ``self.config`` set to the return value of
-  ``self._load_settings()`` (``{}`` when the file is missing or the
-  parse result is falsy; otherwise no dict type is guaranteed)
+  ``self._load_settings()`` (always a dict; ``{}`` when the file is
+  missing, empty, unparseable, or not a mapping)
 - Step 5: ``self._setup_ui()`` called to build the UI
 
 ``errors`` section of the spec: empty (no error conditions documented).
@@ -26,7 +26,6 @@ from pathlib import Path
 from unittest import mock
 
 import customtkinter as ctk
-import pytest
 
 from gui.settings_dialog import SettingsDialog
 
@@ -81,7 +80,6 @@ def test_edge_01():
 
     def recording_setup(self):
         # __init__ の検証のみ行うため、実際の UI 構築は実行しない
-        # （self.config が dict 型を保証されない場合、_setup_ui が例外を送出し得る）。
         setup_calls.append(1)
 
     tmp = Path(tempfile.mkdtemp())
@@ -107,7 +105,6 @@ def test_edge_02():
 
     def recording_setup(self):
         # __init__ の検証のみ行うため、実際の UI 構築は実行しない
-        # （self.config が dict 型を保証されない場合、_setup_ui が例外を送出し得る）。
         setup_calls.append(1)
 
     tmp = Path(tempfile.mkdtemp())
@@ -131,7 +128,6 @@ def test_edge_03():
 
     def recording_setup(self):
         # __init__ の検証のみ行うため、実際の UI 構築は実行しない
-        # （self.config が dict 型を保証されない場合、_setup_ui が例外を送出し得る）。
         setup_calls.append(1)
 
     tmp = Path(tempfile.mkdtemp())
@@ -149,11 +145,21 @@ def test_edge_03():
 def test_edge_04():
     """
     input: 設定ファイルの内容が truthy な非 mapping（例 hello というスカラー）
-    expected: self.config が 'hello' に設定された後、_setup_ui 内の self.config.get(...) で AttributeError が送出され、__init__ は捕捉せず呼び出し側に伝播する
+    expected: load_settings が警告ログを出して {} を返すため、self.config == {} となり __init__ は AttributeError なく成功する（_setup_ui も正常に呼ばれる）
     """
+    setup_calls = []
+
+    def recording_setup(self):
+        # __init__ の検証のみ行うため、実際の UI 構築は実行しない
+        setup_calls.append(1)
+
     tmp = Path(tempfile.mkdtemp())
     cfg = tmp / "settings.yaml"
     cfg.write_text("hello", encoding="utf-8")
-    with mock.patch("gui.settings_dialog.data_path", return_value=cfg):
-        with pytest.raises(AttributeError):
-            SettingsDialog()
+    with mock.patch.object(SettingsDialog, "_setup_ui", recording_setup), \
+            mock.patch("gui.settings_dialog.data_path", return_value=cfg):
+        with _dialog() as dlg:
+            _assert_window(dlg)
+            assert dlg.settings_file == cfg
+            assert dlg.config == {}
+            assert setup_calls == [1]

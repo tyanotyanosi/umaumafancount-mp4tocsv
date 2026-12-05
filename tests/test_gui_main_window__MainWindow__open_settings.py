@@ -36,6 +36,7 @@ import tkinter as tk
 import unittest.mock
 
 from gui.main_window import MainWindow
+from tests._tk_helper import make_tk_root
 
 
 def test_edge_01():
@@ -43,8 +44,7 @@ def test_edge_01():
     input: self（MainWindow）。ユーザーがダイアログを閉じた後、設定ファイルが存在し有効な YAML マッピングである
     expected: wait_window 復帰後、self.settings は当該ファイルのパース済みマッピングと等しい
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.settings = {}
@@ -69,8 +69,7 @@ def test_edge_02():
     input: self（MainWindow）。設定ファイルが存在しない
     expected: self.settings は {} となる
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.settings = {"stale": True}
@@ -94,8 +93,7 @@ def test_edge_03():
     input: self（MainWindow）。設定ファイルが存在するが YAML パース結果が None（空ファイルまたは null）
     expected: self.settings は {} となる（or {} により変換）
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.settings = {"stale": True}

@@ -3,7 +3,7 @@
 Spec: docs/00-Architecture/src_video_card_detector__CardDetector___init__.yaml
 
 function    : src.video.card_detector.CardDetector.__init__
-signature   : def __init__(self, template_dir: str, settings: Optional[dict] = None):
+signature   : def __init__(self, template_dir: str, settings: dict | None = None):
 purpose     : CardDetector を初期化する。settings の 'card_detection' 以下の設定を
               読み込む（未指定のキーはすべてデフォルト値）、マルチスケール検出の
               キャッシュ状態を初期化し、4 種のテンプレート画像をロードする。

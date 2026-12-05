@@ -1,9 +1,7 @@
 import argparse
-import logging
 import sys
 from pathlib import Path
 import cv2
-import yaml
 
 from src.video.reader import VideoReader
 from src.video.extractor import FrameExtractor, compute_frame_range
@@ -18,29 +16,20 @@ from src.output.json_writer import JSONWriter
 from src.output.csv_writer import CSVWriter
 from src.utils.error_handler import ErrorHandler, ErrorLevel
 from src.utils.app_paths import data_path
+from src.utils.settings import load_settings as _load_settings
 
 
 def load_settings(settings_path: str | None = None) -> dict:
-    """設定ファイルを読み込み。
+    """設定ファイルを読み込み（src.utils.settings.load_settings への委譲）。
 
-    ファイルが存在しない / 空 / 不正な YAML の場合は空 dict を返す
+    ファイルが存在しない / 空 / 不正な YAML / 非 UTF-8 エンコーディング /
+    マッピング以外（list 等）の場合は空 dict を返す
     （全設定はデフォルト値で動くため、クラッシュせずに続行する）。
 
     ``settings_path`` 未指定時は exe 対応パス解決（app_paths.data_path）で
     ``config/settings.yaml`` を探す（exe 同置 → _internal 同梱の順）。
     """
-    p = Path(settings_path) if settings_path else data_path("config/settings.yaml")
-    if not p.exists():
-        logging.getLogger(__name__).warning(
-            "設定ファイルが見つかりません: %s（デフォルト値を使用）", p)
-        return {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
-    except (OSError, yaml.YAMLError) as e:
-        logging.getLogger(__name__).warning(
-            "設定ファイルの読み込みに失敗しました: %s（デフォルト値を使用）: %s", p, e)
-        return {}
+    return _load_settings(settings_path)
 
 
 def build_detector(settings: dict) -> CardDetector:
@@ -51,7 +40,7 @@ def build_detector(settings: dict) -> CardDetector:
     return CardDetector(template_dir=str(data_path(template_dir)), settings=settings)
 
 
-def build_name_mapper(settings: dict, name_mapping_file: str = None,
+def build_name_mapper(settings: dict, name_mapping_file: str | None = None,
                       no_name_mapping: bool = False):
     """settings の ``name_mapping`` セクションから NameMapper を構築。
 
@@ -59,7 +48,7 @@ def build_name_mapper(settings: dict, name_mapping_file: str = None,
       を返し、現状維持（検知のまま集計）となる。
     - ``name_mapping_file`` が指定された場合は設定の ``file`` を上書きする。
     """
-    nm = (settings or {}).get("name_mapping", {})
+    nm = (settings or {}).get("name_mapping") or {}
     if no_name_mapping or not nm.get("enable", False):
         return None
     path = name_mapping_file or nm.get("file", "config/name_mapping.json")
@@ -123,6 +112,20 @@ def _build_ocr_engines(ocr_engine: str, settings: dict, quiet: bool = False):
     return _wrap(ocr, "name"), None, _wrap(ocr, "fan")
 
 
+def _debug_save(debug_dir, stem: str, image=None, text: str | None = None):
+    """デバッグ出力を debug_dir 下に保存する。
+
+    ``image`` が None でなければ ``{stem}.png`` として書き出し、
+    ``text`` が None でなければ ``{stem}.txt`` として書き出す
+    （空文字列の場合は空ファイルが作られる）。
+    """
+    if image is not None:
+        cv2.imwrite(str(debug_dir / f"{stem}.png"), image)
+    if text is not None:
+        with open(debug_dir / f"{stem}.txt", "w", encoding="utf-8") as f:
+            f.write(text)
+
+
 def _process_frames(frames, detector: CardDetector, name_ocr, name_ocr_low, fan_ocr,
                     output_dir: str, debug: bool = False, quiet: bool = False) -> list:
     """フレームを順に処理（カード検出 + OCR）。フレームごとの結果リストを返す。
@@ -141,7 +144,7 @@ def _process_frames(frames, detector: CardDetector, name_ocr, name_ocr_low, fan_
             print(f"フレーム {i+1}/{len(frames)} 処理中...")
 
         if debug:
-            cv2.imwrite(str(debug_dir / f"frame_{i:04d}.png"), frame)
+            _debug_save(debug_dir, f"frame_{i:04d}", image=frame)
 
         cards = detector.detect(frame)
         frame_result = {"cards": []}
@@ -151,22 +154,22 @@ def _process_frames(frames, detector: CardDetector, name_ocr, name_ocr_low, fan_
             if card.name_box:
                 crop = _extract_crop(frame, card.name_box)
                 if debug:
-                    cv2.imwrite(str(debug_dir / f"frame_{i:04d}_card{c}_name.png"), crop)
+                    _debug_save(debug_dir, f"frame_{i:04d}_card{c}_name", image=crop)
                 name_raw = name_ocr.recognize(crop)
                 if not name_raw and name_ocr_low is not None:
                     name_raw = name_ocr_low.recognize(crop)
                 if debug:
-                    with open(debug_dir / f"frame_{i:04d}_card{c}_name_ocr.txt", "w", encoding="utf-8") as f:
-                        f.write(name_raw if name_raw else "")
+                    _debug_save(debug_dir, f"frame_{i:04d}_card{c}_name_ocr",
+                                text=name_raw if name_raw else "")
             if card.fan_box:
                 crop = _extract_crop(frame, card.fan_box)
                 fans_raw = None
                 if debug:
-                    cv2.imwrite(str(debug_dir / f"frame_{i:04d}_card{c}_fan.png"), crop)
+                    _debug_save(debug_dir, f"frame_{i:04d}_card{c}_fan", image=crop)
                 fans_raw = fan_ocr.recognize(crop)
                 if debug:
-                    with open(debug_dir / f"frame_{i:04d}_card{c}_fan_ocr.txt", "w", encoding="utf-8") as f:
-                        f.write(fans_raw if fans_raw else "")
+                    _debug_save(debug_dir, f"frame_{i:04d}_card{c}_fan_ocr",
+                                text=fans_raw if fans_raw else "")
             else:
                 fans_raw = None
             frame_result["cards"].append({
@@ -202,13 +205,56 @@ def _write_outputs(merged: dict, output_dir: str, fmt: str = "all") -> tuple:
     return json_path, csv_path
 
 
+def _sample_frames(extractor, max_frames: int, diff_checker, quiet: bool = False) -> list:
+    """extractor からフレームを抽出し、差分判定に従って採用リストを返す。
+
+    ``diff_checker`` が None でない場合、``is_different(frame)`` が True の
+    フレームのみを採用する（採用時に ``update(frame)`` を呼ぶ）。None の場合は
+    全フレームを採用する。``quiet=False`` の場合は「計 {total} フレームを処理し、
+    {len(frames)} フレームを採用」を出力する。
+    """
+    frames = []
+    total = 0
+    for frame in extractor.iter_frames(max_frames=max_frames):
+        total += 1
+        if diff_checker is not None:
+            if diff_checker.is_different(frame):
+                frames.append(frame)
+                diff_checker.update(frame)
+        else:
+            frames.append(frame)
+    if not quiet:
+        print(f"  計 {total} フレームを処理し、{len(frames)} フレームを採用")
+    return frames
+
+
+def _report_cache_stats(name_ocr, name_ocr_low, fan_ocr):
+    """CachingOCR のエンジンについて OCR キャッシュ統計を出力する（quiet 非依存）。"""
+    for eng in (name_ocr, name_ocr_low, fan_ocr):
+        if isinstance(eng, CachingOCR):
+            s = eng.stats
+            rate = (s["hits"] / (s["hits"] + s["misses"]) * 100) if (s["hits"] + s["misses"]) else 0.0
+            print(f"OCRキャッシュ ({eng.name}): ヒット {s['hits']} / ミス {s['misses']}（キャッシュ種別 {s['unique']}、ヒット率 {rate:.0f}%）")
+
+
+def _report_name_mapping(mapper):
+    """名前マッピングの近似一致警告と未マッピング検知名を出力する（mapper が None でない場合に呼び出す）。"""
+    for warning in mapper.warnings:
+        print(f"  警告（近似一致）: {warning}")
+    if mapper.unmapped_names:
+        unmapped = sorted(set(mapper.unmapped_names))
+        print(f"未マッピングの検知: {len(unmapped)} 件（unmapped_action='{mapper.unmapped_action}'、集計には含めず）")
+        for name in unmapped:
+            print(f"  - {name}")
+
+
 def process_video(video_path: str, ocr_engine: str = "meiki",
                   interval: float = 1.0, use_diff: bool = True,
                   output_dir: str = "output", fmt: str = "all",
                   debug: bool = False,
-                  detector: CardDetector = None,
-                  settings: dict = None,
-                  name_mapping_file: str = None,
+                  detector: CardDetector | None = None,
+                  settings: dict | None = None,
+                  name_mapping_file: str | None = None,
                   no_name_mapping: bool = False,
                   start_sec: float = 0.0, end_sec: float = 0.0, limit_sec: float = 0.0,
                   quiet: bool = False):
@@ -256,18 +302,7 @@ def process_video(video_path: str, ocr_engine: str = "meiki",
                 if not quiet:
                     print(f"フレーム抽出中（間隔: {interval}秒、差分判定なし）...")
 
-            frames = []
-            total = 0
-            for frame in extractor.iter_frames(max_frames=max_frames):
-                total += 1
-                if diff_checker is not None:
-                    if diff_checker.is_different(frame):
-                        frames.append(frame)
-                        diff_checker.update(frame)
-                else:
-                    frames.append(frame)
-            if not quiet:
-                print(f"  計 {total} フレームを処理し、{len(frames)} フレームを採用")
+            frames = _sample_frames(extractor, max_frames, diff_checker, quiet=quiet)
 
             if ocr_engine not in ("meiki", "gemma4"):
                 error_handler.handle(ErrorLevel.USER_ERROR, f"不明なOCRエンジン: {ocr_engine}")
@@ -285,29 +320,21 @@ def process_video(video_path: str, ocr_engine: str = "meiki",
                                            fan_ocr, output_dir, debug, quiet=quiet)
 
             # OCR キャッシュ統計（有効な場合）
-            for eng in (name_ocr, name_ocr_low, fan_ocr):
-                if isinstance(eng, CachingOCR):
-                    s = eng.stats
-                    rate = (s["hits"] / (s["hits"] + s["misses"]) * 100) if (s["hits"] + s["misses"]) else 0.0
-                    print(f"OCRキャッシュ ({eng.name}): ヒット {s['hits']} / ミス {s['misses']}（キャッシュ種別 {s['unique']}、ヒット率 {rate:.0f}%）")
+            _report_cache_stats(name_ocr, name_ocr_low, fan_ocr)
 
             print(f"\n処理完了: 計 {sum(len(r['cards']) for r in all_results)} 件のカード")
 
             mapper = build_name_mapper(settings, name_mapping_file, no_name_mapping)
             if mapper is not None:
-                file_path = name_mapping_file or settings.get("name_mapping", {}).get("file", "config/name_mapping.json")
-                print(f"名前マッピングを適用中（定義ファイル: {file_path}）")
+                raw_path = name_mapping_file or (
+                    (settings or {}).get("name_mapping") or {}
+                ).get("file", "config/name_mapping.json")
+                print(f"名前マッピングを適用中（定義ファイル: {data_path(raw_path)}）")
             merged = ResultParser().parse_batch(all_results, mapper=mapper)
             print(f"ユーザ情報を抽出: {len(merged)} 件")
 
             if mapper is not None:
-                for warning in mapper.warnings:
-                    print(f"  警告（近似一致）: {warning}")
-                if mapper.unmapped_names:
-                    unmapped = sorted(set(mapper.unmapped_names))
-                    print(f"未マッピングの検知: {len(unmapped)} 件（unmapped_action='{mapper.unmapped_action}'、集計には含めず）")
-                    for name in unmapped:
-                        print(f"  - {name}")
+                _report_name_mapping(mapper)
 
             _write_outputs(merged, output_dir, fmt)
 

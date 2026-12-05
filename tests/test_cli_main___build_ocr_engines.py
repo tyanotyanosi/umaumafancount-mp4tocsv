@@ -37,7 +37,15 @@ test-generation rules):
 - condition: "settings['ocr']が存在するがNone（例: YAMLでocr:が空）"
   behavior: "cache_enabled判定またはmeiki分岐の.get('...')呼び出しでAttributeErrorが送出される"
 - condition: "MeikiOCRWrapper / Gemma4Wrapper / CachingOCRのコンストラクタが例外を送出する"
-  behavior: "本関数は捕捉せず、例外は呼び出し元へそのまま送出される"
+  behavior: "本関数は捕捉せず、例外はそのまま送出される"
+
+Note (E1 fail-fast): the Gemma4 branch still builds successfully —
+``Gemma4Wrapper()`` construction is unchanged and no exception is raised
+here. The ``NotImplementedError`` is raised later, when
+``Gemma4Wrapper.recognize`` / ``recognize_with_confidence`` is called
+(see src_ocr_gemma4__Gemma4Wrapper_recognize.yaml). Since
+``cli.main.Gemma4Wrapper`` is mocked in this test module, none of the
+tests below are affected.
 """
 
 import contextlib

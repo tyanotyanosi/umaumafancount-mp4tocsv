@@ -2,7 +2,7 @@
 
 Spec: docs/00-Architecture/src_video_card_detector__CardDetector__find_anchor.yaml
 function: src.video.card_detector.CardDetector._find_anchor
-signature: 'def _find_anchor(self, gray, tpl_name: str, threshold: float, x0: int, y0: int, x1: int, y1: int, s: float = 1.0) -> Optional[tuple]'
+signature: 'def _find_anchor(self, gray, tpl_name: str, threshold: float, x0: int, y0: int, x1: int, y1: int, s: float = 1.0) -> tuple | None'
 
 ------------------------------------------------------------------------
 `errors` セクション（ルール8によりテスト化せず、文書化のみ）:

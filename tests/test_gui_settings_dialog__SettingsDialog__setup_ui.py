@@ -3,7 +3,7 @@
 Specification: docs/00-Architecture/gui_settings_dialog__SettingsDialog__setup_ui.yaml
 
 ``_setup_ui`` builds the grid layout of the settings dialog window
-(CTkToplevel), places the main CTkFrame, and then calls the five
+(CTkToplevel), places the main CTkFrame, and then calls the four
 section-generation methods in order with ``main_frame`` as the argument:
 
 - Step 1: set the window's column 0 (grid_columnconfigure) and row 0
@@ -13,9 +13,8 @@ section-generation methods in order with ``main_frame`` as the argument:
 - Step 3: set main_frame's column 0 weight to 1
 - Step 4: ``self._create_video_settings(main_frame)``
 - Step 5: ``self._create_ocr_settings(main_frame)``
-- Step 6: ``self._create_text_region_settings(main_frame)``
-- Step 7: ``self._create_name_mapping_settings(main_frame)``
-- Step 8: ``self._create_buttons(main_frame)``
+- Step 6: ``self._create_name_mapping_settings(main_frame)``
+- Step 7: ``self._create_buttons(main_frame)``
 
 The method has no return statement and returns ``None``.
 
@@ -24,7 +23,7 @@ Mocked / stand-in dependencies (per the test-generation rules): a real
 Tcl environments, destroyed in finally); ``gui.settings_dialog.data_path``
 is patched to a temporary path so the settings file never touches the real
 project config. ``self.config`` is set per test and the real
-``_setup_ui`` is exercised (the five section methods run real).
+``_setup_ui`` is exercised (the four section methods run real).
 
 ``errors`` section of the spec (documented here only, NOT tested, per the
 test-generation rules):

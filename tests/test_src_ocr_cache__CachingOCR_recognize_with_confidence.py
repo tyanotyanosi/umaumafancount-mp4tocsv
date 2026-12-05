@@ -44,8 +44,11 @@ from src.ocr.cache import CachingOCR
 
 
 def _image(payload):
-    """Create a mock image whose ``tobytes()`` returns ``payload``."""
+    """Create a mock image whose ``shape`` / ``dtype`` / ``tobytes()``
+    return the fixed stand-in values (``_key`` hashes all three)."""
     img = mock.Mock()
+    img.shape = (4, 4)
+    img.dtype = "uint8"
     img.tobytes.return_value = payload
     return img
 

@@ -87,8 +87,8 @@ def test_edge_01():
 
 def test_edge_02():
     """
-    input: text_region_var が truthy で、region_left_var（または top・right・bottom いずれか）の値が非数値文字列
-    expected: _save_settings が「テキスト領域の座標には有効な数値を入力してください。」というエラーを表示し、設定を書き換えず早期 return する。それでも _save_and_close はダイアログを閉じる
+    input: 全数値入力が有効な場合
+    expected: _save_settings が正常経路で設定ファイルを書き込み、その後ダイアログが閉じる
     """
     tmp = Path(tempfile.mkdtemp())
     cfg = tmp / "settings.yaml"
@@ -97,33 +97,6 @@ def test_edge_02():
         with _dialog():
             dlg = SettingsDialog()
             assert dlg.settings_file == cfg
-            dlg.text_region_var.set(True)
-            dlg.region_left_var.set("abc")
-            ret = dlg._save_and_close()
-            assert ret is None
-            # ダイアログが閉じられる
-            assert dlg.winfo_exists() == 0
-            # エラー表示され、設定を書き換えず早期 return
-            mock_mb.showerror.assert_called_once()
-            args = mock_mb.showerror.call_args[0]
-            assert ("テキスト領域の座標には有効な数値を入力してください。" in args)
-            assert not cfg.exists()
-
-
-def test_edge_03():
-    """
-    input: 全数値入力が有効で、text_region_var が falsy（領域無効）の場合
-    expected: _save_settings が可視部分（44〜60行）で領域座標を 0.0 に設定したまま後続の処理（書き込み部分。読込範囲外）へ進み、その後ダイアログが閉じる
-    """
-    tmp = Path(tempfile.mkdtemp())
-    cfg = tmp / "settings.yaml"
-    with mock.patch("gui.settings_dialog.data_path", return_value=cfg), \
-            mock.patch("gui.settings_dialog.messagebox") as mock_mb:
-        with _dialog():
-            dlg = SettingsDialog()
-            assert dlg.settings_file == cfg
-            # デフォルト値: 全数値入力が有効で text_region_var が falsy
-            assert dlg.text_region_var.get() is False
             ret = dlg._save_and_close()
             assert ret is None
             # ダイアログが閉じられる

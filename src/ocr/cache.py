@@ -4,10 +4,12 @@
 - 実行時間（同一 crop の再認識を省く）
 - 認識の揺らぎ（同一 crop に対しては初回結果を返す）
 
-キーは crop の ``tobytes()`` の md5 にメソッド名を付加した名前空間キー
-（``recognize`` は文字列、``recognize_with_confidence`` は辞書リストを返すため、
-共用キーでは型が混在し得る）。空文字・``None`` の結果もキャッシュする
-（空結果・None 結果の再計算回避のため）。
+キーは crop の ``shape`` / ``dtype`` / ``tobytes()`` を合成して md5 した
+ダイジェストにメソッド名を付加した名前空間キー（``recognize`` は文字列、
+``recognize_with_confidence`` は辞書リストを返すため、共用キーでは型が
+混在し得る。また ``tobytes()`` は shape を符号化しないため、shape / dtype
+を不含にすると同一バイト長・異形状画像で衝突する）。空文字・``None`` の
+結果もキャッシュする（空結果・None 結果の再計算回避のため）。
 """
 
 import hashlib
@@ -32,7 +34,11 @@ class CachingOCR:
 
     @staticmethod
     def _key(image) -> str:
-        return hashlib.md5(image.tobytes()).hexdigest()
+        h = hashlib.md5()
+        h.update(str(image.shape).encode("utf-8"))
+        h.update(str(image.dtype).encode("utf-8"))
+        h.update(image.tobytes())
+        return h.hexdigest()
 
     def recognize(self, image) -> str:
         key = ("recognize", self._key(image))

@@ -29,13 +29,9 @@ class Gemma4Wrapper(OCRBase):
             )
 
     def recognize(self, image) -> str:
-        """画像から文字を認識"""
-        self._ensure_model()
-        # TODO: 実際の推論処理を実装
-        return ""
+        """画像から文字を認識（未実装。NotImplementedError を送出する）"""
+        raise NotImplementedError("Gemma4エンジンは未実装のため使用できません")
 
     def recognize_with_confidence(self, image) -> list:
-        """信頼度付きで文字を認識"""
-        self._ensure_model()
-        # TODO: 実際の推論処理を実装
-        return []
+        """信頼度付きで文字を認識（未実装。NotImplementedError を送出する）"""
+        raise NotImplementedError("Gemma4エンジンは未実装のため使用できません")

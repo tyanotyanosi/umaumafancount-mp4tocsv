@@ -1,5 +1,3 @@
-from typing import Optional
-
 from src.video.reader import VideoReader
 
 
@@ -43,7 +41,7 @@ class FrameExtractor:
         self.video_reader = video_reader
         self.interval_sec = interval_sec
 
-    def iter_frames(self, max_frames: Optional[int] = None):
+    def iter_frames(self, max_frames: int | None = None):
         """フレームを1枚ずつ生成するジェネレータ（メモリ効率・ストリーミング差分判定用）。
 
         - interval_sec > 0: int(fps * interval_sec) 間隔のフレームのみ
@@ -64,7 +62,3 @@ class FrameExtractor:
             if count % interval_frames == 0:
                 yield frame
             count += 1
-
-    def extract(self, max_frames: Optional[int] = None) -> list:
-        """間隔 interval_sec ごとにフレームを抽出（リストで返す）"""
-        return list(self.iter_frames(max_frames=max_frames))

@@ -3,6 +3,7 @@ import yaml
 from tkinter import filedialog, messagebox
 
 from src.utils.app_paths import data_path
+from src.utils.settings import load_settings
 
 
 class SettingsDialog(ctk.CTkToplevel):
@@ -22,10 +23,7 @@ class SettingsDialog(ctk.CTkToplevel):
         self._setup_ui()
 
     def _load_settings(self):
-        if self.settings_file.exists():
-            with open(self.settings_file, 'r', encoding='utf-8') as f:
-                return yaml.safe_load(f) or {}
-        return {}
+        return load_settings(self.settings_file)
 
     def _save_settings(self):
         # 数値入力の解析はすべて設定の書き換え前に実施し、
@@ -41,63 +39,42 @@ class SettingsDialog(ctk.CTkToplevel):
             )
             return
 
-        region_enabled = self.text_region_var.get()
-        use_percent = self.region_unit_var.get() == "percent"
-
-        if region_enabled:
+        config = {}
+        if self.settings_file.exists():
+            current = None
             try:
-                left = float(self.region_left_var.get())
-                top = float(self.region_top_var.get())
-                right = float(self.region_right_var.get())
-                bottom = float(self.region_bottom_var.get())
-            except ValueError:
-                messagebox.showerror(
-                    "設定エラー",
-                    "テキスト領域の座標には有効な数値を入力してください。",
-                )
-                return
-        else:
-            left = top = right = bottom = 0.0
+                with open(self.settings_file, 'r', encoding='utf-8') as f:
+                    current = yaml.safe_load(f)
+            except (OSError, yaml.YAMLError):
+                current = None
+            if isinstance(current, dict):
+                config = current
+            else:
+                backup_path = self.settings_file.with_name(
+                    self.settings_file.name + ".bak")
+                backup_path.write_bytes(self.settings_file.read_bytes())
 
-        video = self.config.setdefault("video", {})
-        ocr = self.config.setdefault("ocr", {})
+        video = config.setdefault("video", {})
+        ocr = config.setdefault("ocr", {})
         video["frame_interval"] = interval
         video["enable_diff_check"] = self.diff_var.get()
         video["diff_threshold"] = diff_threshold
         video["diff_only"] = self.diff_only_var.get()
         ocr["engine"] = self.ocr_engine_var.get()
 
-        # settings.yaml に text_region セクションがなくても保存できるようにする
-        # （旧アーキテクチャのセクションであり、コアコードは読まない）
-        text_region = self.config.setdefault("text_region", {})
-        text_region["enabled"] = region_enabled
-        text_region["use_percent"] = use_percent
-
-        if region_enabled:
-            if use_percent:
-                text_region["left"] = left
-                text_region["top"] = top
-                text_region["right"] = right
-                text_region["bottom"] = bottom
-            else:
-                text_region["x"] = int(left)
-                text_region["y"] = int(top)
-                text_region["width"] = int(right - left)
-                text_region["height"] = int(bottom - top)
-        else:
-            text_region["enabled"] = False
-
-        name_mapping_section = self.config.setdefault("name_mapping", {})
+        name_mapping_section = config.setdefault("name_mapping", {})
         name_mapping_section["file"] = self.name_mapping_file_var.get().strip()
         name_mapping_section["enable"] = self.name_mapping_enable_var.get()
         name_mapping_section["edit_distance_threshold"] = mapping_threshold
         name_mapping_section["warn_on_approx"] = self.name_mapping_warn_var.get()
         name_mapping_section["unmapped_action"] = self.name_mapping_action_var.get()
 
+        self.config = config
+
         # frozen 環境で settings ファイルが未同梱の場合はディレクトリが存在しない
         self.settings_file.parent.mkdir(parents=True, exist_ok=True)
         with open(self.settings_file, 'w', encoding='utf-8') as f:
-            yaml.dump(self.config, f, allow_unicode=True, default_flow_style=False)
+            yaml.dump(config, f, allow_unicode=True, default_flow_style=False)
 
     def _setup_ui(self):
         self.grid_columnconfigure(0, weight=1)
@@ -109,7 +86,6 @@ class SettingsDialog(ctk.CTkToplevel):
 
         self._create_video_settings(main_frame)
         self._create_ocr_settings(main_frame)
-        self._create_text_region_settings(main_frame)
         self._create_name_mapping_settings(main_frame)
         self._create_buttons(main_frame)
 
@@ -181,58 +157,6 @@ class SettingsDialog(ctk.CTkToplevel):
                 dropdown.entryconfigure(index, state="disabled",
                                         foreground="#808080")
                 return
-
-    def _create_text_region_settings(self, parent):
-        region_frame = ctk.CTkFrame(parent)
-        region_frame.grid(row=2, column=0, sticky="ew", pady=(0, 10))
-
-        ctk.CTkLabel(region_frame, text="文字領域設定", font=("Arial", 14, "bold")).grid(
-            row=0, column=0, padx=10, pady=5, sticky="w"
-        )
-
-        self.text_region_var = ctk.BooleanVar(
-            value=self.config.get("text_region", {}).get("enabled", False)
-        )
-        ctk.CTkCheckBox(region_frame, text="文字領域を指定", variable=self.text_region_var).grid(
-            row=1, column=0, padx=10, pady=5, sticky="w"
-        )
-
-        self.region_unit_var = ctk.StringVar()
-        current_unit = self.config.get("text_region", {}).get("use_percent", False)
-        self.region_unit_var.set("percent" if current_unit else "pixel")
-
-        ctk.CTkRadioButton(region_frame, text="パーセント指定 (%)", variable=self.region_unit_var, value="percent").grid(
-            row=2, column=0, padx=10, pady=5, sticky="w"
-        )
-        ctk.CTkRadioButton(region_frame, text="ピクセル指定 (px)", variable=self.region_unit_var, value="pixel").grid(
-            row=3, column=0, padx=10, pady=5, sticky="w"
-        )
-
-        left_val = self.config.get("text_region", {}).get("left", 22.0)
-        top_val = self.config.get("text_region", {}).get("top", 5.0)
-        right_val = self.config.get("text_region", {}).get("right", 58.0)
-        bottom_val = self.config.get("text_region", {}).get("bottom", 92.0)
-
-        self.region_left_var = ctk.StringVar(value=str(left_val))
-        self.region_top_var = ctk.StringVar(value=str(top_val))
-        self.region_right_var = ctk.StringVar(value=str(right_val))
-        self.region_bottom_var = ctk.StringVar(value=str(bottom_val))
-
-        left_label = ctk.CTkLabel(region_frame, text="左:")
-        left_label.grid(row=4, column=0, padx=5, pady=2, sticky="w")
-        ctk.CTkEntry(region_frame, textvariable=self.region_left_var, width=60).grid(row=4, column=1, padx=5, pady=2)
-
-        top_label = ctk.CTkLabel(region_frame, text="上:")
-        top_label.grid(row=4, column=2, padx=5, pady=2, sticky="w")
-        ctk.CTkEntry(region_frame, textvariable=self.region_top_var, width=60).grid(row=4, column=3, padx=5, pady=2)
-
-        right_label = ctk.CTkLabel(region_frame, text="右:")
-        right_label.grid(row=5, column=0, padx=5, pady=2, sticky="w")
-        ctk.CTkEntry(region_frame, textvariable=self.region_right_var, width=60).grid(row=5, column=1, padx=5, pady=2)
-
-        bottom_label = ctk.CTkLabel(region_frame, text="下:")
-        bottom_label.grid(row=5, column=2, padx=5, pady=2, sticky="w")
-        ctk.CTkEntry(region_frame, textvariable=self.region_bottom_var, width=60).grid(row=5, column=3, padx=5, pady=2)
 
     def _create_name_mapping_settings(self, parent):
         nm_frame = ctk.CTkFrame(parent)

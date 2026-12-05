@@ -4,10 +4,11 @@ Specification: docs/00-Architecture/scripts_make_golden__load_settings.yaml
 
 ``load_settings`` reads the project settings file
 ``config/settings.yaml`` and returns the object parsed by
-``yaml.safe_load``:
+``yaml.safe_load``. When the file does not exist it returns ``{}``
+(so the CardDetector-side defaults keep working):
 
 - open ``ROOT / "config" / "settings.yaml"`` in mode "r" with
-  encoding="utf-8"
+  encoding="utf-8"; on ``FileNotFoundError`` return ``{}``
 - parse the whole file with ``yaml.safe_load(f)`` and return its
   result
 
@@ -23,7 +24,7 @@ inside the temporary ``config`` directory per edge case.
 the test-generation rules):
 
 - condition: config/settings.yaml が存在しない
-  behavior: FileNotFoundError が発生する。
+  behavior: FileNotFoundError は発生せず {} が返る（テスト側で検証）。
 - condition: ファイルに読み取り権限がない
   behavior: PermissionError が発生する。
 - condition: 内容が UTF-8 でデコードできない
@@ -66,14 +67,15 @@ def _settings_file(tmp):
 def test_edge_01():
     """
     input: 'ROOT/config/settings.yaml が存在しない'
-    expected: 'FileNotFoundError が発生し、関数内で捕まらず伝播する。'
+    expected: 'FileNotFoundError は発生せず {} が返る（設定不在環境でもデフォルト値で動作するため）。'
     """
     tmp = _tmp_dir()
     try:
         _settings_file(tmp)
-        with _patched_root(tmp):
-            with pytest.raises(FileNotFoundError):
-                load_settings()
+        without_config = tmp / "no_config"
+        without_config.mkdir()
+        with _patched_root(without_config):
+            assert load_settings() == {}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

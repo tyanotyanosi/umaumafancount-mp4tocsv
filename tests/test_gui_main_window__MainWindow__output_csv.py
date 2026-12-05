@@ -2,9 +2,11 @@
 
 Specification: docs/00-Architecture/gui_main_window__MainWindow__output_csv.yaml
 
-``MainWindow._output_csv`` is an instance method (per the spec's ``purpose``
-field) that, when held result data exists, shows a save-destination dialog
-and saves the data as a CSV file via CSVWriter:
+``MainWindow._output_csv`` is a thin wrapper for ``MainWindow._output("csv")``
+(shared implementation: ``_output`` / spec
+gui_main_window__MainWindow__output.yaml). The wrapper-level behavior, when
+held result data exists, shows a save-destination dialog and saves the data
+as a CSV file via CSVWriter:
 
 - Step 1: if ``self.result_data`` is falsy (None, empty dict, etc.), set
   the status_label text to "出力データがありません" and return immediately

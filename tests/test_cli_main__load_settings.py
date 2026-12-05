@@ -12,22 +12,25 @@ continues with all default values:
   (text 「設定ファイルが見つかりません: %s（デフォルト値を使用）」,
   argument the path) and return ``{}``
 - Open the file in utf-8; if the result of ``yaml.safe_load(f)`` is
-  truthy, return it; if falsy, return ``{}``
-- If an ``OSError`` or ``yaml.YAMLError`` occurs, emit a warning log
+  truthy and a dict, return it; otherwise (falsy, or a non-dict truthy
+  value such as a list) return ``{}``
+- If an ``OSError``, ``UnicodeDecodeError`` or ``yaml.YAMLError`` occurs,
+  emit a warning log
   (text 「設定ファイルの読み込みに失敗しました: %s（デフォルト値を使用）:
   %s」, arguments the path and the exception) and return ``{}``
 
 Mocked / stand-in dependencies (per the test-generation rules):
-``cli.main.data_path`` is patched to return a non-existent path in a
-temporary directory (its implementation is outside the read scope); the
-settings files are real files created in a temporary directory under the
-session workspace; ``open`` / ``yaml.safe_load`` / the warning logging
-run real (log records are captured with ``caplog``).
+``src.utils.settings.data_path`` (the delegate target that actually resolves
+the default path) is patched to return a non-existent path in a temporary
+directory (its implementation is outside the read scope); the settings files
+are real files created in a temporary directory under the session workspace;
+``open`` / ``yaml.safe_load`` / the warning logging run real (log records are
+captured with ``caplog``).
 
 ``errors`` section of the spec (documented here only, NOT tested, per the
 test-generation rules):
 
-- condition: "ファイルの読み込み・解析中にOSErrorまたはyaml.YAMLErrorが発生する"
+- condition: "ファイルの読み込み・解析中にOSError / UnicodeDecodeError / yaml.YAMLErrorが発生する"
   behavior: "例外を捕捉しwarningログを出力して{}を返す。外部に例外は送出されない。"
 """
 
@@ -55,7 +58,7 @@ def test_edge_01(caplog):
     tmp = _tmp_dir()
     try:
         missing = tmp / "missing_settings.yaml"
-        with mock.patch("cli.main.data_path", return_value=missing):
+        with mock.patch("src.utils.settings.data_path", return_value=missing):
             ret = load_settings()
         assert ret == {}
         assert "設定ファイルが見つかりません" in caplog.text
@@ -86,7 +89,7 @@ def test_edge_03(caplog):
     tmp = _tmp_dir()
     try:
         missing = tmp / "missing_settings.yaml"
-        with mock.patch("cli.main.data_path", return_value=missing) \
+        with mock.patch("src.utils.settings.data_path", return_value=missing) \
                 as mock_dp:
             ret = load_settings("")
         assert ret == {}
@@ -130,14 +133,15 @@ def test_edge_05(caplog):
 def test_edge_06(caplog):
     """
     input: ファイルにmapping以外（list・文字列等）のYAMLがある
-    expected: yaml.safe_loadの結果がそのままtruthyなので、dict以外の値を返す（unconfirmed参照）。
+    expected: dictでないためwarningログを出力し{}を返す。
     """
     tmp = _tmp_dir()
     try:
         p = tmp / "settings.yaml"
         p.write_text("- a\n- b\n", encoding="utf-8")
         ret = load_settings(str(p))
-        assert ret == ["a", "b"]
+        assert ret == {}
+        assert "設定ファイルの形式が不正です" in caplog.text
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

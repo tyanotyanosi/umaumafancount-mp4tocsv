@@ -4,8 +4,10 @@ spec: docs/00-Architecture/src_ocr_meiki_ocr__MeikiOCRWrapper_recognize.yaml
 function: src.ocr.meiki_ocr.MeikiOCRWrapper.recognize
 
 検証する行動:
+  self.recognize_with_confidence(image) の結果（各行 {"text": ..., "confidence": ...}）を
+  出現順に改行（"\n"）で連結した単一文字列を返す。recognize_with_confidence が
   self.engine.run_ocr(image, det_threshold=self.det_threshold, rec_threshold=self.rec_threshold) を
-  呼び、各結果行の line['text']（falsy な行は除外）を出現順に改行（"\n"）で連結した単一文字列を返す。
+  呼び、falsy な text 行を除外するため、実質的に空でないテキスト行の改行連結となる。
   空でないテキスト行が一つもない場合 "" を返す。
 
 モックした依存:

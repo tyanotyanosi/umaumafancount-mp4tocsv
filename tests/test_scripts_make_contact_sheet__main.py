@@ -18,7 +18,8 @@ function: scripts.make_contact_sheet.main
   - cv2.imwrite を mock で置換し、書き出される sheet を検証する。
 
 errors セクション（記録のみ・テストしない）:
-  - w が 0 → th = int(h*320/w) のゼロ除算で ZeroDivisionError。
+  - VIDEO を開けない（cap.isOpened() が偽）→ SystemExit が送出される（回帰テストで検証）。
+  - w が 0（開けたが幅取得不可）→ th = int(h*320/w) のゼロ除算で ZeroDivisionError。
   - fps == 0.0 かつフレーム1枚以上 → ts = idx/fps のゼロ除算で ZeroDivisionError。
   - cv2.imwrite が失敗 → 戻り値未チェックのため例外なし、print 行は通常通り出力される。
 """
@@ -40,12 +41,16 @@ SHEET_W = COLS * TW + (COLS + 1) * MARGIN  # 1320
 class FakeCap:
     """cv2.VideoCapture のスタンドイン。fps/w/h とフレーム列を持つ。"""
 
-    def __init__(self, fps, w, h, frames):
+    def __init__(self, fps, w, h, frames, opened=True):
         self._fps = fps
         self._w = w
         self._h = h
         self._frames = frames
         self._i = 0
+        self._opened = opened
+
+    def isOpened(self):
+        return self._opened
 
     def get(self, prop):
         if prop == cv2.CAP_PROP_FPS:
@@ -172,8 +177,21 @@ def test_edge_06(capsys):
 
 
 def test_edge_07(capsys):
-    """input: 読み取り可能なフレームが0枚で、cap.get が幅・高さを 0.0 に返す（VIDEO を開けない場合の典型）
-    expected: th = int(h*320/w) が ZeroDivisionError（0*320/0 の浮動小数点ゼロ除算）を送出し、シートは書かれないまま関数が例外で終了する
+    """input: cap.isOpened() が偽で、cap.get が幅・高さを 0.0 に返す（VIDEO を開けない場合の典型）
+    expected: isOpened 検査により SystemExit が送出され、ゼロ除算になる前にシートは書かれないまま関数が例外で終了する
+    """
+    cap = FakeCap(0.0, 0, 0, [], opened=False)
+    with mock.patch("scripts.make_contact_sheet.cv2.VideoCapture", return_value=cap), \
+         mock.patch("scripts.make_contact_sheet.cv2.imwrite") as mock_imwrite:
+        with pytest.raises(SystemExit):
+            m.main()
+    assert mock_imwrite.call_count == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_zero_width_regression(capsys):
+    """input: cap.isOpened() が真だが cap.get が幅・高さを 0.0 に返る（開けたがプロパティ取得不可）
+    expected: th = int(h*320/w) が ZeroDivisionError を送出する（isOpened ガードではゼロ除算は防げない）
     """
     cap = FakeCap(0.0, 0, 0, [])
     with mock.patch("scripts.make_contact_sheet.cv2.VideoCapture", return_value=cap), \
@@ -181,4 +199,3 @@ def test_edge_07(capsys):
         with pytest.raises(ZeroDivisionError):
             m.main()
     assert mock_imwrite.call_count == 0
-    assert capsys.readouterr().out == ""

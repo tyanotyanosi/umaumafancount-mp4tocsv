@@ -179,7 +179,7 @@ def test_edge_03():
 def test_edge_04():
     """
     input: "同上 frame。multi_scale=True、self._scale=None、coarse_to_fine=True。mock: _detect_coarse は []（空）を返し、_detect_badges_multiscale(gray, [0.9, 1.0, 1.1], 1.0) は ([], 1.0) を返し、フルスウィープの _detect_badges_multiscale(gray, S_full, 1.0) も ([], 1.0) を返し、_detect_badges(gray) は [(10, 20, 30, 12, 'leader')] を返し、_not_touching_edge は True"
-    expected: "粗探索が空のため _detect_badges_multiscale が直接呼ばれ、空の結果に続くフルスウィープ（S_full は scale_step=0.05 デフォルトで [0.5, 0.55, ..., 2.0] の 31 要素、中心 1.0）も空のため、s=1.0 として _detect_badges が呼ばれる。self._scale=1.0 に更新される。返り値は role='leader' の 1 件の Card リスト。"
+    expected: "粗探索が空のため _detect_badges_multiscale が直接呼ばれ、空の結果に続くフルスウィープ（S_full は scale_step=0.05 デフォルトで [0.5, 0.55, ..., 2.0] の 31 要素、中心 1.0）も空のため、s=1.0 として _detect_badges が呼ばれる。self._scale 等は更新されず None のまま（フォールバック値のキャッシュ汚染防止）。返り値は role='leader' の 1 件の Card リスト。"
     """
     det = _make_detector(multi_scale=True, coarse_to_fine=True)
     m = _mock_privates(
@@ -209,9 +209,10 @@ def test_edge_04():
     )
     assert len(_S_FULL) == 31
     assert m["_detect_badges"].call_count == 1
-    assert det._scale == 1.0
-    assert det._scale_fw == 200
-    assert det._scale_fh == 100
+    # 検出不毛時はキャッシュを更新しない（汚染防止）
+    assert det._scale is None
+    assert det._scale_fw is None
+    assert det._scale_fh is None
 
 
 def test_edge_05():

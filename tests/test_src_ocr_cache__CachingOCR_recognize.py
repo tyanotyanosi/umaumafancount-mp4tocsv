@@ -3,7 +3,8 @@
 Specification: docs/00-Architecture/src_ocr_cache__CachingOCR_recognize.yaml
 
 ``recognize`` calls ``self.engine.recognize(image)`` and caches the
-result keyed by the MD5 of the image bytes; a second and later call
+result keyed by the MD5 digest of the image's ``shape``, ``dtype`` and
+``tobytes()``; a second and later call
 with the same image does not call the engine and returns the cached
 result:
 
@@ -21,7 +22,8 @@ result:
 Mocked / stand-in dependencies (per the test-generation rules):
 the ``engine`` argument is a mock whose ``recognize`` returns (or
 raises) the specified value; the ``image`` argument is a mock whose
-``tobytes()`` returns the specified bytes (the real engine
+``shape`` / ``dtype`` / ``tobytes()`` return the specified stand-in
+values (``_key`` hashes all three; the real engine
 implementation is outside the read scope).
 
 ``errors`` section of the spec (documented here only, NOT tested, per
@@ -41,8 +43,11 @@ from src.ocr.cache import CachingOCR
 
 
 def _image(payload):
-    """Create a mock image whose ``tobytes()`` returns ``payload``."""
+    """Create a mock image whose ``shape`` / ``dtype`` / ``tobytes()``
+    return the fixed stand-in values (``_key`` hashes all three)."""
     img = mock.Mock()
+    img.shape = (4, 4)
+    img.dtype = "uint8"
     img.tobytes.return_value = payload
     return img
 

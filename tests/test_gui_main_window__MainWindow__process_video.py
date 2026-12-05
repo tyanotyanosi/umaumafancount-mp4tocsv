@@ -37,6 +37,7 @@ import tkinter as tk
 import unittest.mock
 
 from gui.main_window import MainWindow
+from tests._tk_helper import make_tk_root
 
 
 def test_edge_01():
@@ -44,8 +45,7 @@ def test_edge_01():
     input: self（video_path が None）。ユーザーがダイアログをキャンセル
     expected: 戻り値 None。self.video_path は None のまま、ステータスラベルのテキストは更新されず、load_video は呼び出されない
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.video_path = None
@@ -72,8 +72,7 @@ def test_edge_02():
     input: self（video_path が "C:\old\a.mp4"）。ユーザーがダイアログで "C:\videos\b.mp4" を選択
     expected: self.video_path が "C:\videos\b.mp4" となり、ステータスラベルのテキストが "動画選択: C:\videos\b.mp4" となり、load_video が "C:\videos\b.mp4" を引数に1回呼び出される
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.video_path = "C:\\old\\a.mp4"
@@ -101,8 +100,7 @@ def test_edge_03():
     input: self。ユーザーが「すべてのファイル」ビューから .mp4 以外のファイル（例: a.txt）を選択
     expected: このメソッドは拡張子を検証しない。self.video_path が "a.txt" になり、ステータスラベルは "動画選択: a.txt" に更新され、load_video が "a.txt" を引数に呼び出される
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         window = MainWindow.__new__(MainWindow)
         window.video_path = None

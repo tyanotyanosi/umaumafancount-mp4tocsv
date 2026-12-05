@@ -4,9 +4,8 @@ spec: docs/00-Architecture/src_utils_error_handler__ErrorHandler_handle.yaml
 function: src.utils.error_handler.ErrorHandler.handle
 
 検証する行動:
-  level == USER_ERROR なら self.logger.warning(f'[USER] {message}')。
-  level == SYSTEM_ERROR なら self.logger.error(f'[SYSTEM] {message}', exc_info=exc)。
-  level == LOG_ERROR なら self.logger.debug(f'[LOG] {message}')。
+  level == USER_ERROR なら self.logger.warning('[USER] %s', message)。
+  level == SYSTEM_ERROR なら self.logger.error('[SYSTEM] %s', message, exc_info=exc)。
   その他の値は何もしない。常に None を返す。
 
 モックした依存:
@@ -15,7 +14,7 @@ function: src.utils.error_handler.ErrorHandler.handle
     （共有ロガーのファイル I/O を回避するため）。
 
 errors セクション（記録のみ・テストしない）:
-  - level が 3 つの列挙値以外（例: str）→ 例外は発生せず、すべてのログ処理がスキップされる。
+  - level が 2 つの列挙値以外（例: str）→ 例外は発生せず、すべてのログ処理がスキップされる。
 """
 from __future__ import annotations
 
@@ -38,7 +37,7 @@ def test_edge_01():
     w = _make_handler()
     result = w.handle(m.ErrorLevel.USER_ERROR, 'msg1')
     assert result is None
-    w.logger.warning.assert_called_once_with('[USER] msg1')
+    w.logger.warning.assert_called_once_with('[USER] %s', 'msg1')
     w.logger.error.assert_not_called()
     w.logger.debug.assert_not_called()
 
@@ -51,7 +50,7 @@ def test_edge_02():
     exc = ValueError('boom')
     result = w.handle(m.ErrorLevel.SYSTEM_ERROR, 'msg2', exc)
     assert result is None
-    w.logger.error.assert_called_once_with('[SYSTEM] msg2', exc_info=exc)
+    w.logger.error.assert_called_once_with('[SYSTEM] %s', 'msg2', exc_info=exc)
     w.logger.warning.assert_not_called()
     w.logger.debug.assert_not_called()
 
@@ -63,24 +62,12 @@ def test_edge_03():
     w = _make_handler()
     result = w.handle(m.ErrorLevel.SYSTEM_ERROR, 'msg2')
     assert result is None
-    w.logger.error.assert_called_once_with('[SYSTEM] msg2', exc_info=None)
+    w.logger.error.assert_called_once_with('[SYSTEM] %s', 'msg2', exc_info=None)
     w.logger.warning.assert_not_called()
     w.logger.debug.assert_not_called()
 
 
 def test_edge_04():
-    """input: (ErrorLevel.LOG_ERROR, 'msg3')
-    expected: DEBUG レベルの記録 '[LOG] msg3' が1つ送出され、None を返す。
-    """
-    w = _make_handler()
-    result = w.handle(m.ErrorLevel.LOG_ERROR, 'msg3')
-    assert result is None
-    w.logger.debug.assert_called_once_with('[LOG] msg3')
-    w.logger.warning.assert_not_called()
-    w.logger.error.assert_not_called()
-
-
-def test_edge_05():
     """input: (level='unknown', 'msg4')
     expected: ログ出力も例外も発生せず、None を返す。
     """

@@ -11,6 +11,9 @@ definition dict and the decision parameters:
   ``warn_on_approx`` to instance attributes as-is
 - set ``self.user_names = self.mapping.get("user_names", {})``
 - set ``self.raw_to_user = self.mapping.get("raw_to_user", {})``
+- build ``self._alias_to_user`` (alias -> user_name dict, setdefault so
+  the first user_name in insertion order wins) for O(1) exact lookup in
+  ``map`` (internal detail; not asserted here)
 - initialize ``self.unmapped_names = []`` and ``self.warnings = []``
 
 There is no validation of any argument in the code.

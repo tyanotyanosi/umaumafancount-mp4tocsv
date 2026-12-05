@@ -1,3 +1,5 @@
+import importlib
+import threading
 import tkinter as tk
 import customtkinter as ctk
 from pathlib import Path
@@ -5,7 +7,8 @@ from pathlib import Path
 from gui.video_player import VideoPreviewFrame
 from gui.result_view import ResultTableView
 from gui.settings_dialog import SettingsDialog
-from src.utils.app_paths import data_path, work_dir
+from src.utils.app_paths import work_dir
+from src.utils.settings import load_settings
 
 
 class MainWindow(ctk.CTk):
@@ -23,13 +26,7 @@ class MainWindow(ctk.CTk):
         self._setup_ui()
 
     def _load_settings(self):
-        # frozen（exe）時は exe 同置 / _internal 同梱の順で解決
-        settings_file = data_path("config/settings.yaml")
-        if settings_file.exists():
-            import yaml
-            with open(settings_file, 'r', encoding='utf-8') as f:
-                return yaml.safe_load(f) or {}
-        return {}
+        return load_settings()
 
     def _setup_ui(self):
         self.grid_columnconfigure(0, weight=1)
@@ -121,12 +118,16 @@ class MainWindow(ctk.CTk):
         if diff_only:
             interval = 0.0
         else:
-            interval = float(self.settings.get("video", {}).get("frame_interval", 1.0))
+            try:
+                interval = float(self.settings.get("video", {}).get("frame_interval", 1.0))
+            except (TypeError, ValueError):
+                # 手編集 YAML の非数値値でも既定値で処理を続行する
+                interval = 1.0
+                self.status_label.configure(
+                    text="警告: frame_interval が不正なため既定値 1.0 で処理します")
 
         # OCR エンジンは設定（設定ダイアログで保存される ocr.engine）に従う
         ocr_engine = str(self.settings.get("ocr", {}).get("engine", "meiki"))
-
-        import threading
 
         def _safe_after(func):
             """ワーカースレッドから after を安全に実行（ウィンドウクローズ後は無視）。"""
@@ -169,47 +170,60 @@ class MainWindow(ctk.CTk):
                         self.video_preview.btn_process.configure(state="normal")
                 _safe_after(_reenable)
 
-        threading.Thread(target=process_thread, daemon=True).start()
+        try:
+            threading.Thread(target=process_thread, daemon=True).start()
+        except Exception:
+            # スレッド生成〜start の失敗時もボタン再有効化を保証する
+            # （finally の _reenable はワーカースレッド起動後のみ登録されるため）
+            self.video_preview.btn_process.configure(state="normal")
+            self.status_label.configure(text="エラー: 処理スレッドの起動に失敗しました")
+
+    _OUTPUT_FORMATS = {
+        "json": {
+            "title": "JSON保存先",
+            "defaultextension": ".json",
+            "filetypes": [("JSONファイル", "*.json")],
+            "module": "src.output.json_writer",
+            "writer": "JSONWriter",
+            "label": "JSON",
+        },
+        "csv": {
+            "title": "CSV保存先",
+            "defaultextension": ".csv",
+            "filetypes": [("CSVファイル", "*.csv")],
+            "module": "src.output.csv_writer",
+            "writer": "CSVWriter",
+            "label": "CSV",
+        },
+    }
+
+    def _output(self, fmt: str):
+        if not self.result_data:
+            self.status_label.configure(text="出力データがありません")
+            return
+
+        spec = self._OUTPUT_FORMATS[fmt]
+        chosen = ctk.filedialog.asksaveasfilename(
+            title=spec["title"],
+            defaultextension=spec["defaultextension"],
+            filetypes=spec["filetypes"]
+        )
+
+        if chosen:
+            target = Path(chosen)
+            # ユーザが選択した保存先ディレクトリを尊重する
+            # （writer の既定ディレクトリにファイル名だけを書くと選択先が失われていた）
+            writer_mod = importlib.import_module(spec["module"])
+            writer_cls = getattr(writer_mod, spec["writer"])
+            writer = writer_cls(output_dir=str(target.parent))
+            path = writer.write(self.result_data, target.name)
+            self.status_label.configure(text=f"{spec['label']}出力完了: {path}")
 
     def _output_json(self):
-        if not self.result_data:
-            self.status_label.configure(text="出力データがありません")
-            return
-
-        output_dir = ctk.filedialog.asksaveasfilename(
-            title="JSON保存先",
-            defaultextension=".json",
-            filetypes=[("JSONファイル", "*.json")]
-        )
-
-        if output_dir:
-            from src.output.json_writer import JSONWriter
-            target = Path(output_dir)
-            # ユーザが選択した保存先ディレクトリを尊重する
-            # （writer の既定ディレクトリにファイル名だけを書くと選択先が失われていた）
-            writer = JSONWriter(output_dir=str(target.parent))
-            path = writer.write(self.result_data, target.name)
-            self.status_label.configure(text=f"JSON出力完了: {path}")
+        self._output("json")
 
     def _output_csv(self):
-        if not self.result_data:
-            self.status_label.configure(text="出力データがありません")
-            return
-
-        output_dir = ctk.filedialog.asksaveasfilename(
-            title="CSV保存先",
-            defaultextension=".csv",
-            filetypes=[("CSVファイル", "*.csv")]
-        )
-
-        if output_dir:
-            from src.output.csv_writer import CSVWriter
-            target = Path(output_dir)
-            # ユーザが選択した保存先ディレクトリを尊重する
-            # （writer の既定ディレクトリにファイル名だけを書くと選択先が失われていた）
-            writer = CSVWriter(output_dir=str(target.parent))
-            path = writer.write(self.result_data, target.name)
-            self.status_label.configure(text=f"CSV出力完了: {path}")
+        self._output("csv")
 
     def set_result_data(self, data: dict):
         self.result_data = data

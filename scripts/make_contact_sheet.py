@@ -11,6 +11,8 @@ OUT = r"output\debug_check\contact_sheet.png"
 
 def main():
     cap = cv2.VideoCapture(VIDEO)
+    if not cap.isOpened():
+        raise SystemExit(f"動画を開けません: {VIDEO}")
     fps = cap.get(cv2.CAP_PROP_FPS)
     step = max(1, int(round(fps * 1.0)))  # 1秒間隔
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))

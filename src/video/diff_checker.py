@@ -1,6 +1,5 @@
 import cv2
 import numpy as np
-from typing import Optional
 
 
 class DiffChecker:
@@ -8,7 +7,11 @@ class DiffChecker:
 
     def __init__(self, threshold: float = 0.1):
         self.threshold = threshold
-        self.last_frame: Optional[object] = None
+        self.last_frame: np.ndarray | None = None
+        # 直近で cvtColor したグレースケール画像とその変換元フレームのキャッシュ。
+        # update が直前に比較したフレームをそのまま採用する場合、再変換を省略できる。
+        self._gray: np.ndarray | None = None
+        self._gray_src: object | None = None
 
     def is_different(self, current_frame: object) -> bool:
         """
@@ -19,8 +22,14 @@ class DiffChecker:
         if self.last_frame is None:
             return True
 
+        if self._gray is not None and self.last_frame is self._gray_src:
+            gray_last = self._gray
+        else:
+            gray_last = cv2.cvtColor(self.last_frame, cv2.COLOR_BGR2GRAY)
+
         gray_current = cv2.cvtColor(current_frame, cv2.COLOR_BGR2GRAY)
-        gray_last = cv2.cvtColor(self.last_frame, cv2.COLOR_BGR2GRAY)
+        self._gray = gray_current
+        self._gray_src = current_frame
 
         if gray_current.shape != gray_last.shape:
             # 解像度が途中で変わった場合 → 差分ありとして扱う
@@ -33,4 +42,9 @@ class DiffChecker:
 
     def update(self, frame: object):
         """現在フレームを保持"""
+        reusable = self._gray is not None and frame is self._gray_src
         self.last_frame = frame.copy()
+        if reusable:
+            # コピーは元フレームと内容同一なので、キャッシュされたグレースケールを
+            # そのまま再利用できる。参照先のみコピーへ付け替える。
+            self._gray_src = self.last_frame

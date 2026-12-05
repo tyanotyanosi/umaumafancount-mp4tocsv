@@ -10,8 +10,9 @@ fan_box or None]`` in the original order:
 - for each ``c`` in cards: if ``c.fan_box`` is None then
   ``fb = None``, otherwise build the 4-element integer list
   ``fb`` from the first 4 elements of ``c.fan_box`` via ``int()``
-- append ``[c.role, badge_box integer list, name_box integer list,
-  fb]`` in that order
+- likewise for ``c.name_box``: if it is None then ``nb = None``,
+  otherwise build the 4-element integer list ``nb``
+- append ``[c.role, badge_box integer list, nb, fb]`` in that order
 - return ``out`` after processing all elements
 
 No side effects.
@@ -25,14 +26,15 @@ of read scope per the spec's ``missing`` section.
 ``errors`` section of the spec (documented here only, NOT tested, per
 the test-generation rules):
 
-- condition: c.fan_box（None 以外）、c.badge_box、c.name_box のいずれかが4要素未満
+- condition: c.fan_box（None 以外）、c.badge_box、c.name_box（None 以外）のいずれかが4要素未満
   behavior: IndexError が発生する。
 - condition: ボックスの要素が int() で変換できない文字列
   behavior: ValueError が発生する。
 - condition: ボックスの要素が None など int() が拒否する値
   behavior: TypeError が発生する。
-- condition: c.badge_box または c.name_box が None
-  behavior: TypeError が発生する（None へのインデックス参照）。
+- condition: c.badge_box が None
+  behavior: TypeError が発生する（None へのインデックス参照）。c.name_box が
+  None の場合は TypeError にならず None として出力される。
 - condition: c に role / badge_box / name_box / fan_box のいずれかの属性がない
   behavior: AttributeError が発生する。
 - condition: cards がイテラブルでない
@@ -67,6 +69,16 @@ def test_edge_02():
     c = _card("r", (1, 2, 3, 4), (5, 6, 7, 8), None)
     result = to_golden_cards([c])
     assert result == [["r", [1, 2, 3, 4], [5, 6, 7, 8], None]]
+
+
+def test_name_box_none_regression():
+    """
+    input: 'c.name_box が None（fan_box は None 以外）'
+    expected: 'TypeError にならず、対応する結果行の第3要素が None になる（fan_box と同様にガードされる）。'
+    """
+    c = _card("r", (1, 2, 3, 4), None, (5, 6, 7, 8))
+    result = to_golden_cards([c])
+    assert result == [["r", [1, 2, 3, 4], None, [5, 6, 7, 8]]]
 
 
 def test_edge_03():

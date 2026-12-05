@@ -10,7 +10,8 @@ tuples:
 - Copy ``res`` (the caller's original array is never mutated).
 - Obtain ``h, w`` from ``res.shape`` (the unpacking raises ``ValueError``
   for arrays whose shape has a length other than 2) and compute the
-  suppression radius ``r = int(40 * s)``.
+  suppression radius ``r = int(PEAK_RADIUS * s)`` (PEAK_RADIUS = 40, a
+  class constant).
 - Loop: obtain the global maximum ``mx`` and its location ``(x, y)`` on the
   copy via ``cv2.minMaxLoc``.
 - If ``mx < threshold``, stop (an empty list is returned when even the
@@ -27,9 +28,9 @@ tuples:
 The function depends on the OpenCV library function ``cv2.minMaxLoc`` (the
 spec describes ``res`` as numpy arrays, e.g. the result of
 ``cv2.matchTemplate``), so the tests build real numpy result maps and call
-the method directly. The method reads no instance attribute at all (per
-the spec's ``inputs`` field for ``self``), so it is invoked unbound as
-``CardDetector._find_peaks(None, res, threshold, s)``. No mock is used in
+the method directly. The method reads no instance attribute (only the class
+constant ``PEAK_RADIUS``), so it is invoked on a bare ``__new__`` instance:
+``_make_detector()._find_peaks(res, threshold, s)``. No mock is used in
 ``test_edge_01`` through ``test_edge_04`` and in ``test_edge_06``. The sole
 exception is ``test_edge_05``: the spec's expected behavior for ``s < 0``
 is a non-terminating infinite loop, which cannot be observed directly;
@@ -68,13 +69,18 @@ class _PeakScanLimitExceeded(RuntimeError):
 _MAX_SCANS_BEFORE_SENTINEL = 8
 
 
+def _make_detector():
+    """``__init__`` を実行しない bare インスタンス（クラス定数読み取りのみ）。"""
+    return CardDetector.__new__(CardDetector)
+
+
 def test_edge_01():
     """
     input: res が 10x10 の 0.5 一様配列、threshold = 0.6、s = 1.0
     expected: [] を返す（最大値 0.5 が 0.6 未満で最初の一巡で終了）
     """
     original = np.full((10, 10), 0.5)
-    result = CardDetector._find_peaks(None, original, 0.6, 1.0)
+    result = _make_detector()._find_peaks(original, 0.6, 1.0)
     assert result == []
     # 後条件: 入力配列は変更されない（内部でコピーを使用）
     assert np.array_equal(original, np.full((10, 10), 0.5))
@@ -86,7 +92,7 @@ def test_edge_02():
     expected: [(0, 0, 0.9)] を返す
     """
     original = np.array([[0.9]])
-    result = CardDetector._find_peaks(None, original, 0.6, 1.0)
+    result = _make_detector()._find_peaks(original, 0.6, 1.0)
     assert result == [(0, 0, 0.9)]
     # 後条件: 入力配列は変更されない（内部でコピーを使用）
     assert np.array_equal(original, np.array([[0.9]]))
@@ -101,7 +107,7 @@ def test_edge_03():
     original[10, 10] = 0.9
     original[50, 50] = 0.8
     snapshot = original.copy()
-    result = CardDetector._find_peaks(None, original, 0.5, 1.0)
+    result = _make_detector()._find_peaks(original, 0.5, 1.0)
     assert result == [(10, 10, 0.9)]
     assert len(result) == 1
     # 後条件: 入力配列は変更されない（内部でコピーを使用）
@@ -115,7 +121,7 @@ def test_edge_04():
     """
     res = np.array([0.1, 0.9, 0.5])
     with pytest.raises(ValueError) as excinfo:
-        CardDetector._find_peaks(None, res, 0.6)
+        _make_detector()._find_peaks(res, 0.6)
     # 仕様書 expected に明記される展開失敗メッセージを含むことを確認
     assert "not enough values to unpack" in str(excinfo.value)
 
@@ -143,7 +149,7 @@ def test_edge_05():
 
     with mock.patch.object(cv2, "minMaxLoc", new=bounded_min_max_loc):
         with pytest.raises(_PeakScanLimitExceeded):
-            CardDetector._find_peaks(None, res, 0.5, -1.0)
+            _make_detector()._find_peaks(res, 0.5, -1.0)
 
     # 上限より多くの走査が試みられたことを確認（= (0, 0, 0.8) の
     # 繰り返し追加が発生し続けていた証拠）
@@ -164,6 +170,6 @@ def test_edge_06():
     # （最初の一巡ですら該当値がなければ空リストを返す）」に従い、
     # mx = 0.0 < 0.6 として最初の一巡で空リストを返す。
     res = np.empty((0, 5))
-    result = CardDetector._find_peaks(None, res, 0.6)
+    result = _make_detector()._find_peaks(res, 0.6)
     assert isinstance(result, list)
     assert result == []

@@ -44,6 +44,7 @@ import unittest.mock
 import tkinter as tk
 
 from gui.main_window import MainWindow
+from tests._tk_helper import make_tk_root
 
 
 def _find_nested_code(owner_code, name):
@@ -85,8 +86,7 @@ def test_edge_01():
     input: _still_exists() が真値を返す場合（ウィンドウ生存）
     expected: self.video_preview.btn_process.configure が state='normal' でちょうど1回呼ばれる。関数は None を返す
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         btn_process = unittest.mock.Mock(name="btn_process")
         self = types.SimpleNamespace(
@@ -107,8 +107,7 @@ def test_edge_02():
     input: _still_exists() が False を返す場合（ウィンドウ破棄済み）
     expected: self.video_preview.btn_process.configure は呼ばれない。関数は None を返す
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         btn_process = unittest.mock.Mock(name="btn_process")
         self = types.SimpleNamespace(
@@ -129,8 +128,7 @@ def test_edge_03():
     input: ウィンドウ生存で btn_process.configure が例外を送出する場合
     expected: その例外は捕捉されず関数の外へ伝播する
     """
-    root = tk.Tk()
-    root.withdraw()
+    root = make_tk_root()
     try:
         btn_process = unittest.mock.Mock(name="btn_process")
         btn_process.configure.side_effect = RuntimeError("boom")

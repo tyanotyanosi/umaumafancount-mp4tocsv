@@ -2,41 +2,41 @@
 
 Specification: docs/00-Architecture/gui_settings_dialog__SettingsDialog__save_settings.yaml
 
-``_save_settings`` validates and converts the UI input values, updates the
-``video`` / ``ocr`` / ``text_region`` / ``name_mapping`` sections of
-``self.config`` in place, and persists the whole settings to the settings
-file:
+``_save_settings`` validates and converts the UI input values, reads the
+current settings file (read-modify-write), merges the dialog-managed
+``video`` / ``ocr`` / ``name_mapping`` keys onto that base so that
+dialog-unmanaged sections are preserved, and persists the merged mapping:
 
 - Step 1: parse interval (float), diff_threshold (float),
   mapping_threshold (int) from the UI variables
-- Step 2: on ValueError, show the "設定エラー" dialog and return (no config
-  write at all)
-- Step 3: get region_enabled (text_region_var) and use_percent
-  (region_unit_var == "percent")
-- Step 4: if region_enabled, parse left/top/right/bottom as float; on
-  ValueError show the "設定エラー" dialog and return
-- Step 5: if not region_enabled, left/top/right/bottom are 0.0 (not written
-  to the file)
-- Step 6: ensure video/ocr sections via setdefault; write frame_interval,
-  enable_diff_check, diff_threshold, diff_only, engine
-- Step 7: ensure text_region section via setdefault; write enabled and
-  use_percent
-- Step 8: if enabled and percent, write left/top/right/bottom; if enabled
-  and pixel, write x, y, width=int(right-left), height=int(bottom-top)
-- Step 9: if invalid, write enabled=False again (duplicate write of the
-  same value)
-- Step 10: ensure name_mapping section via setdefault; write file
+- Step 2: on ValueError, show the "設定エラー" dialog and return (no file
+  read or write at all)
+- Step 3: if the settings file exists, read it with yaml.safe_load; if the
+  parse result is a dict it becomes the merge base
+- Step 4: if the parse result is not a dict (corrupt file / OSError /
+  non-mapping), back the original file up to ``<name>.bak`` and use ``{}``
+  as the base
+- Step 5: ensure video/ocr sections via setdefault on the base; write
+  frame_interval, enable_diff_check, diff_threshold, diff_only, engine
+- Step 6: ensure name_mapping section via setdefault; write file
   (.strip() applied), enable, edit_distance_threshold, warn_on_approx,
   unmapped_action
-- Step 11: create the parent directory (parents=True, exist_ok=True) and
-  dump the whole ``self.config`` with yaml.dump (utf-8,
-  allow_unicode=True, default_flow_style=False)
+- Step 7: replace ``self.config`` with the merged mapping, create the
+  parent directory (parents=True, exist_ok=True) and dump the merged
+  mapping with yaml.dump (utf-8, allow_unicode=True,
+  default_flow_style=False)
 
 The function returns ``None`` on every path.
 
+Regression (A1): when the settings file is corrupt the dialog opens with
+``config={}``; without the merge/backup the save would silently drop every
+dialog-unmanaged section. ``test_regression_01``..``test_regression_03``
+cover the merge, the corrupt-file ``.bak`` backup, and the non-mapping
+backup.
+
 Mocked / stand-in dependencies (per the test-generation rules): the
 ``SettingsDialog`` instance is created without running ``__init__``
-(``object.__new__``); the 16 UI variables are minimal fakes whose
+(``object.__new__``); the 10 UI variables are minimal fakes whose
 ``.get()`` returns the per-test value; ``self.config`` is a real dict;
 ``self.settings_file`` is a real ``pathlib.Path`` in a temporary directory
 (the file is really written and re-read for assertions);
@@ -47,12 +47,15 @@ Mocked / stand-in dependencies (per the test-generation rules): the
 test-generation rules):
 
 - condition: "self.config が dict でない（例、_load_settings が非 mapping を返した場合）"
-  behavior: "setdefault 呼び出しで AttributeError が発生し呼び出し側に伝播する（本関数では捕捉されない）"
+  behavior: "現仕様では保存のベースは self.config ではなくファイル現在内容（または {}）のため、self.config の型は保存成否に影響しない（保存後 self.config はマージ結果に差し替えられる）"
+- condition: "設定ファイルのバイト列が有効な UTF-8 ではない（UnicodeDecodeError）"
+  behavior: "捕捉されず呼び出し側に伝播する。ファイルは上書きされない"
+- condition: "破損・非 mapping 検知後の .bak 退避（read_bytes / write_bytes）が失敗（OSError）"
+  behavior: "例外は捕捉されず呼び出し側に伝播する。上書きに進まないため既存データは失われない"
 - condition: "親ディレクトリ作成またはファイル書き込みが失敗（権限・ディスク等）"
   behavior: "OSError のサブクラス（例 PermissionError）が呼び出し側に伝播する（本関数では捕捉されない）"
 """
 
-import copy
 import math
 import tempfile
 from pathlib import Path
@@ -84,12 +87,6 @@ def _make_self(config, settings_file, overrides=None):
         "interval_var": "0.5",
         "diff_threshold_var": "0.3",
         "name_mapping_threshold_var": "5",
-        "text_region_var": True,
-        "region_unit_var": "percent",
-        "region_left_var": "0.10",
-        "region_top_var": "0.20",
-        "region_right_var": "0.90",
-        "region_bottom_var": "0.80",
         "diff_var": True,
         "diff_only_var": False,
         "ocr_engine_var": "rapidocr",
@@ -107,6 +104,16 @@ def _make_self(config, settings_file, overrides=None):
 def _load_yaml(settings_file):
     with open(settings_file, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def _make_self_from_file(settings_file, overrides=None):
+    """Build a ``SettingsDialog`` instance (without running ``__init__``)
+    whose ``self.config`` is produced by the real ``_load_settings`` against
+    ``settings_file`` (simulating what ``__init__`` does when the dialog is
+    opened), with the default UI values from ``_make_self``."""
+    self = _make_self(None, settings_file, overrides)
+    self.config = SettingsDialog._load_settings(self)
+    return self
 
 
 def test_edge_01():
@@ -163,99 +170,9 @@ def test_edge_03():
     # 残りの値も通常どおり保存される
     assert data["video"]["diff_threshold"] == 0.3
     assert data["name_mapping"]["edit_distance_threshold"] == 5
-    assert data["text_region"]["left"] == 0.1
 
 
 def test_edge_04():
-    """
-    input: text_region_var.get() が偽値（領域無効）
-    expected: 座標の解析・保存はスキップされ、text_region.enabled == False となる；座標キー（left/top/right/bottom 等）はファイルに書き込まれない
-    """
-    tmp = Path(tempfile.mkdtemp())
-    settings_file = tmp / "settings.yaml"
-    self = _make_self({}, settings_file, {"text_region_var": False})
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
-    assert ret is None
-    mb.showerror.assert_not_called()
-    assert self.config["text_region"]["enabled"] is False
-    data = _load_yaml(settings_file)
-    for key in ("left", "top", "right", "bottom", "x", "y", "width", "height"):
-        assert key not in data["text_region"]
-
-
-def test_edge_05():
-    """
-    input: text_region_var.get() が真値で region_left_var.get() が 'x'
-    expected: 「設定エラー」（テキスト領域の座標には有効な数値を入力してください。）ダイアログを表示；None を返す；self.config は変更されずファイルも書かれない
-    """
-    tmp = Path(tempfile.mkdtemp())
-    settings_file = tmp / "settings.yaml"
-    self = _make_self({}, settings_file, {"region_left_var": "x"})
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
-    assert ret is None
-    mb.showerror.assert_called_once()
-    assert mb.showerror.call_args[0][0] == "設定エラー"
-    assert self.config == {}
-    assert not settings_file.exists()
-
-
-def test_edge_06():
-    """
-    input: 領域有効、region_unit_var.get() == 'percent'、left='0.10', top='0.20', right='0.90', bottom='0.80'
-    expected: text_region.left == 0.1、top == 0.2、right == 0.9、bottom == 0.8（float として保存）
-    """
-    tmp = Path(tempfile.mkdtemp())
-    settings_file = tmp / "settings.yaml"
-    self = _make_self({}, settings_file)
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
-    assert ret is None
-    mb.showerror.assert_not_called()
-    region = self.config["text_region"]
-    assert region["left"] == 0.1
-    assert region["top"] == 0.2
-    assert region["right"] == 0.9
-    assert region["bottom"] == 0.8
-    data = _load_yaml(settings_file)
-    assert data["text_region"]["left"] == 0.1
-    assert data["text_region"]["top"] == 0.2
-    assert data["text_region"]["right"] == 0.9
-    assert data["text_region"]["bottom"] == 0.8
-
-
-def test_edge_07():
-    """
-    input: 領域有効、region_unit_var.get() == 'pixel'、left='10.9', top='20.3', right='110.4', bottom='60.8'
-    expected: text_region.x == 10、y == 20、width == 99、height == 40（int による切り捨て）
-    """
-    tmp = Path(tempfile.mkdtemp())
-    settings_file = tmp / "settings.yaml"
-    self = _make_self({}, settings_file, {
-        "region_unit_var": "pixel",
-        "region_left_var": "10.9",
-        "region_top_var": "20.3",
-        "region_right_var": "110.4",
-        "region_bottom_var": "60.8",
-    })
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
-    assert ret is None
-    mb.showerror.assert_not_called()
-    region = self.config["text_region"]
-    assert region["x"] == 10
-    assert region["y"] == 20
-    assert region["width"] == 99
-    assert region["height"] == 40
-    data = _load_yaml(settings_file)
-    assert data["text_region"]["x"] == 10
-    assert data["text_region"]["y"] == 20
-    assert data["text_region"]["width"] == 99
-    assert data["text_region"]["height"] == 40
-
-
-def test_edge_08():
     """
     input: name_mapping_file_var.get() が '  map.csv  '
     expected: name_mapping.file == 'map.csv'（先頭・末尾の空白は .strip() で除去される）
@@ -273,59 +190,87 @@ def test_edge_08():
     assert data["name_mapping"]["file"] == "map.csv"
 
 
-def test_edge_09():
+def test_regression_01():
     """
-    input: 領域有効、単位 pixel、left='100', top='0', right='50', bottom='40'（right < left）
-    expected: text_region.width == -50、height == 40（負の width が検証なしでそのまま保存される）
-    """
-    tmp = Path(tempfile.mkdtemp())
-    settings_file = tmp / "settings.yaml"
-    self = _make_self({}, settings_file, {
-        "region_unit_var": "pixel",
-        "region_left_var": "100",
-        "region_top_var": "0",
-        "region_right_var": "50",
-        "region_bottom_var": "40",
-    })
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
-    assert ret is None
-    mb.showerror.assert_not_called()
-    region = self.config["text_region"]
-    assert region["width"] == -50
-    assert region["height"] == 40
-    data = _load_yaml(settings_file)
-    assert data["text_region"]["width"] == -50
-    assert data["text_region"]["height"] == 40
-
-
-def test_edge_10():
-    """
-    input: self.config に既に text_region（use_percent=True と left/top/right/bottom キーあり）があり、UI は領域無効
-    expected: text_region.enabled == False となるが、既存の left/top/right/bottom キーは削除されずファイルに残る
+    input: dialog 未管理セクション（card_detection / general / output / ocr.cache / video.resolution）を含む有効な settings.yaml が存在し、ダイアログを開いて保存する
+    expected: 保存後も未管理セクションがファイルに保持され、dialog 管理セクションは UI 値で更新される。.bak は作られない（正常系の挙動不変）
     """
     tmp = Path(tempfile.mkdtemp())
     settings_file = tmp / "settings.yaml"
-    config = {
-        "text_region": {
-            "use_percent": True,
-            "left": 0.1,
-            "top": 0.2,
-            "right": 0.9,
-            "bottom": 0.8,
-        }
-    }
-    original = copy.deepcopy(config)
-    self = _make_self(config, settings_file, {"text_region_var": False})
-    with mock.patch("gui.settings_dialog.messagebox") as mb:
-        ret = self._save_settings()
+    settings_file.write_text(
+        "card_detection:\n"
+        "  min_area: 120\n"
+        "  max_area: 900\n"
+        "general:\n"
+        "  language: ja\n"
+        "output:\n"
+        "  csv_path: out.csv\n"
+        "video:\n"
+        "  frame_interval: 1.0\n"
+        "  resolution: 1080\n"
+        "  diff_threshold: 0.1\n"
+        "ocr:\n"
+        "  engine: meiki\n"
+        "  cache:\n"
+        "    enabled: true\n",
+        encoding="utf-8")
+    self = _make_self_from_file(settings_file)
+    assert self.config["card_detection"]["min_area"] == 120
+    ret = self._save_settings()
     assert ret is None
-    mb.showerror.assert_not_called()
-    assert self.config["text_region"]["enabled"] is False
-    # 既存キーは削除されない
-    for key in ("left", "top", "right", "bottom"):
-        assert key in self.config["text_region"]
-        assert self.config["text_region"][key] == original["text_region"][key]
     data = _load_yaml(settings_file)
-    for key in ("left", "top", "right", "bottom"):
-        assert data["text_region"][key] == original["text_region"][key]
+    assert data["card_detection"] == {"min_area": 120, "max_area": 900}
+    assert data["general"] == {"language": "ja"}
+    assert data["output"] == {"csv_path": "out.csv"}
+    assert data["video"]["resolution"] == 1080
+    assert data["video"]["frame_interval"] == 0.5
+    assert data["video"]["diff_threshold"] == 0.3
+    assert data["ocr"]["cache"] == {"enabled": True}
+    assert data["ocr"]["engine"] == "rapidocr"
+    assert data["name_mapping"]["file"] == "map.csv"
+    assert self.config["card_detection"] == {"min_area": 120, "max_area": 900}
+    assert not (tmp / "settings.yaml.bak").exists()
+
+
+def test_regression_02():
+    """
+    input: 破損（構文エラー）の settings.yaml が存在し、config={} の状態でダイアログを開いて保存する（A1回帰）
+    expected: 上書き前に元ファイルが settings.yaml.bak へ退避され内容がそのまま保持される。新しい settings.yaml は解析可能で dialog 管理セクションを含む（データ損失なし・クラッシュなし）
+    """
+    tmp = Path(tempfile.mkdtemp())
+    settings_file = tmp / "settings.yaml"
+    broken = "card_detection: [unclosed\n  : : :\n"
+    settings_file.write_text(broken, encoding="utf-8")
+    self = _make_self_from_file(settings_file)
+    assert self.config == {}
+    ret = self._save_settings()
+    assert ret is None
+    backup = tmp / "settings.yaml.bak"
+    assert backup.exists()
+    assert backup.read_text(encoding="utf-8") == broken
+    data = _load_yaml(settings_file)
+    assert data["video"]["frame_interval"] == 0.5
+    assert data["video"]["diff_threshold"] == 0.3
+    assert data["ocr"]["engine"] == "rapidocr"
+    assert data["name_mapping"]["file"] == "map.csv"
+    assert data["name_mapping"]["edit_distance_threshold"] == 5
+
+
+def test_regression_03():
+    """
+    input: 内容が非 mapping（list）の settings.yaml が存在しダイアログを保存する
+    expected: 元ファイルが settings.yaml.bak へ退避された後に dialog 管理セクションのみの新規ファイルが書かれる（データ損失なし・クラッシュなし）
+    """
+    tmp = Path(tempfile.mkdtemp())
+    settings_file = tmp / "settings.yaml"
+    settings_file.write_text("- a\n- b\n", encoding="utf-8")
+    self = _make_self_from_file(settings_file)
+    assert self.config == {}
+    ret = self._save_settings()
+    assert ret is None
+    backup = tmp / "settings.yaml.bak"
+    assert backup.exists()
+    assert _load_yaml(backup) == ["a", "b"]
+    data = _load_yaml(settings_file)
+    assert data["video"]["frame_interval"] == 0.5
+    assert data["ocr"]["engine"] == "rapidocr"

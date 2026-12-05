@@ -12,16 +12,24 @@ OCR of each card's name / fan count) and returns a per-frame result list:
   「デバッグモード: {debug_dir} に画像を保存」 (independent of quiet)
 - Step 3: iterate frames as ``(i, frame)``; if quiet is False, print
   「フレーム {i+1}/{len(frames)} 処理中...」
-- Step 4: if debug is True, save the frame as ``frame_{i:04d}.png``
+- Step 4: if debug is True, save the frame as ``frame_{i:04d}.png`` via
+  ``_debug_save(debug_dir, "frame_{i:04d}", image=frame)``
 - Step 5: get the card list via ``cards = detector.detect(frame)`` and
   initialize ``frame_result = {"cards": []}``
 - Step 6: for each card ``(c, card)``: if ``card.name_box`` is truthy,
-  crop via ``_extract_crop`` and ``name_raw = name_ocr.recognize(crop)``;
-  if name_raw is falsy and ``name_ocr_low`` is not None, overwrite with
+  crop via ``_extract_crop`` (if debug, save the crop via ``_debug_save``
+  as ``frame_{i:04d}_card{c}_name.png``) and
+  ``name_raw = name_ocr.recognize(crop)``; if name_raw is falsy and
+  ``name_ocr_low`` is not None, overwrite with
   ``name_raw = name_ocr_low.recognize(crop)`` (the second result
-  overwrites unconditionally, even if None or falsy)
-- Step 7: if ``card.fan_box`` is truthy, crop and
-  ``fans_raw = fan_ocr.recognize(crop)``; if falsy, ``fans_raw = None``
+  overwrites unconditionally, even if None or falsy); if debug, save the
+  OCR result via ``_debug_save`` as ``frame_{i:04d}_card{c}_name_ocr.txt``
+  (``text=name_raw if name_raw else ""``)
+- Step 7: if ``card.fan_box`` is truthy, crop (if debug, save the crop
+  via ``_debug_save`` as ``frame_{i:04d}_card{c}_fan.png``) and
+  ``fans_raw = fan_ocr.recognize(crop)`` (if debug, save the OCR result
+  via ``_debug_save`` as ``frame_{i:04d}_card{c}_fan_ocr.txt``); if
+  falsy, ``fans_raw = None``
 - Step 8: append ``{role, name_raw, fans_raw, name_box, fan_box}`` to
   ``frame_result["cards"]``; if quiet is False and ``i < 5``, print
   「  カード{c} ({card.role}): name=..., fans=...」
@@ -33,7 +41,8 @@ Mocked / stand-in dependencies (per the test-generation rules):
 objects (with ``role`` / ``name_box`` / ``fan_box`` attributes);
 ``name_ocr`` / ``name_ocr_low`` / ``fan_ocr`` are mocks whose
 ``recognize`` returns the configured value; ``cli.main._extract_crop``
-is a mock returning a real small numpy image. Frames are real numpy
+is a mock returning a real small numpy image. ``cli.main._debug_save``
+is NOT mocked (it runs real). Frames are real numpy
 arrays (cv2-compatible BGR images); ``cv2.imwrite`` and the OCR text
 ``open(...)`` writes run real in a temporary directory.
 
@@ -42,7 +51,7 @@ test-generation rules):
 
 - condition: "debug=True の場合で、output_dir/debug が作成できない（親パスがファイル、権限不足等）"
   behavior: "Path.mkdir の例外（FileNotFoundError / PermissionError 等）がそのまま伝播する（関数内に try/except はない）"
-- condition: "detector.detect、_extract_crop、3つのOCRエンジンの .recognize、cv2.imwrite、open(...) のいずれかが例外を送出"
+- condition: "detector.detect、_extract_crop、3つのOCRエンジンの .recognize、_debug_save（cv2.imwrite / open(...)）のいずれかが例外を送出"
   behavior: "例外が呼び出し側にそのまま伝播する（関数内に try/except はない）"
 """
 

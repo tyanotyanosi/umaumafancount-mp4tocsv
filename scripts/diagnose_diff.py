@@ -22,6 +22,8 @@ def diff_rate(a_gray, b_gray):
 
 def main():
     cap = cv2.VideoCapture(VIDEO)
+    if not cap.isOpened():
+        raise SystemExit(f"動画を開けません: {VIDEO}")
     fps = cap.get(cv2.CAP_PROP_FPS)
 
     # --- パスA: 直前フレーム（常に update）との差分 ---

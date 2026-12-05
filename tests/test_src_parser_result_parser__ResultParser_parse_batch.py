@@ -15,14 +15,15 @@ collected:
 - iterate frame_results in order; skip elements that are not dicts,
   lack the "cards" key, or whose value is falsy
 - iterate cards in order; skip non-dict elements
-- take the name: ``card["name"]`` (fall back to ``card["name_raw"]``
-  only when the key is absent); None is treated as an empty string and
-  cleaned by ``self._clean_user_name``; skip the card when the result
-  is empty
-- take the fan text: ``card["fans"]`` (fall back to
-  ``card["fans_raw"]`` only when the key is absent); None is treated as
-  an empty string and int-ified by ``self._parse_fan_text``; skip the
-  card when the result is None
+- take the name: ``card.get("name") or card.get("name_raw")``
+  (fall back to ``card["name_raw"]`` when the ``"name"`` value is
+  falsy, i.e. absent, ``None`` or empty); None is treated as an empty
+  string and cleaned by ``self._clean_user_name``; skip the card when
+  the result is empty
+- take the fan text: ``card.get("fans") or card.get("fans_raw")``
+  (fall back to ``card["fans_raw"]`` when the ``"fans"`` value is
+  falsy); None is treated as an empty string and int-ified by
+  ``self._parse_fan_text``; skip the card when the result is None
 - if mapper is None: append the count to the list for that name in
   candidates
 - if mapper is not None: ``mapped = mapper.map(name)``; if
@@ -336,10 +337,40 @@ def test_edge_24():
     """
     mapper = _FakeMapper(_Mapped(warning="w", matched=False,
                                  raw_name="B"),
-                         unmapped_action="suggest")
+                          unmapped_action="suggest")
     ret = ResultParser().parse_batch(
         [{"cards": [{"name": "B", "fans": "1000"},
                     {"name": "B", "fans": "1000"}]}], mapper)
     assert ret == {}
     assert mapper.unmapped_names == ["B"]
     assert mapper.warnings == ["w"]
+
+
+def test_edge_25():
+    """回帰テスト（チケット: result-parser-none-fallback）:
+    input: parse_batch([{"cards": [{"name": None, "name_raw": "タキオン", "fans": None, "fans_raw": "12345"}]}])
+    expected: {"タキオン": 12345} が返る（name / fans の値が None でも *_raw へフォールバックする）
+    """
+    assert ResultParser().parse_batch(
+        [{"cards": [{"name": None, "name_raw": "タキオン",
+                     "fans": None, "fans_raw": "12345"}]}]) == {
+             "タキオン": 12345}
+
+
+def test_edge_26():
+    """回帰テスト（チケット: result-parser-none-fallback）:
+    input: parse_batch([{"cards": [{"name": None, "fans": "1234"}]}])（name_raw も不在）
+    expected: 空dict {} が返る（None → or フォールバック → name_raw 不在でも例外にならずスキップ）
+    """
+    assert ResultParser().parse_batch(
+        [{"cards": [{"name": None, "fans": "1234"}]}]) == {}
+
+
+def test_edge_27():
+    """回帰テスト（チケット: result-parser-none-fallback）:
+    input: parse_batch([{"cards": [{"name": "太郎", "fans": None, "fans_raw": "1,234人"}]}])
+    expected: {"太郎": 1234} が返る（fans の値が None でも fans_raw へフォールバックする）
+    """
+    assert ResultParser().parse_batch(
+        [{"cards": [{"name": "太郎", "fans": None,
+                     "fans_raw": "1,234人"}]}]) == {"太郎": 1234}

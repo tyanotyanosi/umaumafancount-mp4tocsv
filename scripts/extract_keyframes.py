@@ -23,6 +23,8 @@ def main():
     # 出力先作成は main() 内で行う（import 時の副作用にしない）
     os.makedirs(OUTDIR, exist_ok=True)
     cap = cv2.VideoCapture(VIDEO)
+    if not cap.isOpened():
+        raise SystemExit(f"動画を開けません: {VIDEO}")
     idx = 0
     last_kept_gray = None
     prev_gray = None

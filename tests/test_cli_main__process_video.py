@@ -24,11 +24,13 @@ aggregation, and JSON/CSV output in one flow:
   ``float(settings.get("video", {}).get("diff_threshold", 0.03))``; if
   use_diff is False, ``diff_checker = None`` (in either case, if quiet is
   False, print progress)
-- Step 8: iterate ``extractor.iter_frames(max_frames=max_frames)`` and
-  count total; if diff_checker is not None, adopt only frames for which
+- Step 8: get frames via ``_sample_frames(extractor, max_frames,
+  diff_checker, quiet=quiet)`` (internally iterates
+  ``extractor.iter_frames(max_frames=max_frames)`` and counts total; if
+  diff_checker is not None, adopt only frames for which
   ``is_different(frame)`` is True (calling ``update(frame)``); if None,
-  adopt all frames
-- Step 9: if quiet is False, print
+  adopt all frames)
+- Step 9: inside ``_sample_frames``, if quiet is False, print
   「計 {total} フレームを処理し、{len(frames)} フレームを採用」
 - Step 10: if ocr_engine is not in ("meiki", "gemma4"), call
   ``error_handler.handle(ErrorLevel.USER_ERROR, "不明なOCRエンジン: {ocr_engine}")``
@@ -41,7 +43,8 @@ aggregation, and JSON/CSV output in one flow:
 - Step 13: get all_results via
   ``_process_frames(frames, detector, name_ocr, name_ocr_low, fan_ocr,
   output_dir, debug, quiet=quiet)``
-- Step 14: for each of the 3 OCR engines, if it is a ``CachingOCR``, read
+- Step 14: call ``_report_cache_stats(name_ocr, name_ocr_low, fan_ocr)``;
+  for each of the 3 OCR engines, if it is a ``CachingOCR``, read
   hits / misses / unique from ``eng.stats``, compute the hit rate, and
   print 「OCRキャッシュ ({eng.name}): ...」 (independent of quiet)
 - Step 15: print
@@ -49,14 +52,15 @@ aggregation, and JSON/CSV output in one flow:
   (independent of quiet)
 - Step 16: generate mapper via
   ``build_name_mapper(settings, name_mapping_file, no_name_mapping)``; if
-  mapper is not None, print the definition file path (name_mapping_file
-  or settings' name_mapping.file, default "config/name_mapping.json")
+  mapper is not None, resolve the raw definition file path (name_mapping_file
+  or settings' name_mapping.file with ``or {}`` normalization, default
+  "config/name_mapping.json") via ``data_path`` and print the resolved path
 - Step 17: get merged via ``ResultParser().parse_batch(all_results,
   mapper=mapper)`` and print 「ユーザ情報を抽出: {len(merged)} 件」
-- Step 18: if mapper is not None, print mapper.warnings (approximate
-  match warnings) one by one; if mapper.unmapped_names is non-empty,
-  print the sorted(set(...)) unmapped names as
-  「未マッピングの検知: {n} 件（unmapped_action=...）」
+- Step 18: if mapper is not None, call ``_report_name_mapping(mapper)``
+  to print mapper.warnings (approximate match warnings) one by one; if
+  mapper.unmapped_names is non-empty, print the sorted(set(...)) unmapped
+  names as 「未マッピングの検知: {n} 件（unmapped_action=...）」
 - Step 19: call ``_write_outputs(merged, output_dir, fmt)`` and return
   merged
 - Step 20: as ``except Exception``, call
@@ -72,6 +76,9 @@ yields 3 frames); ``cli.main.load_settings`` /
 ``cli.main.build_name_mapper`` (returns None) / ``cli.main.ResultParser``
 (``parse_batch`` returns ``{}``) / ``cli.main._write_outputs`` /
 ``cli.main.DiffChecker`` / ``cli.main.ErrorHandler`` are mocks.
+``cli.main._sample_frames`` / ``cli.main._report_cache_stats`` /
+``cli.main._report_name_mapping`` are NOT mocked (they run real against
+the mocked extractor / engines).
 ``compute_frame_range`` runs real (pure function; observed to return
 (0, 9) for fps=30.0, frame_count=10, start_sec=0.0, end_sec=0.0,
 limit_sec=0.0).
@@ -312,3 +319,39 @@ def test_edge_09(capsys):
         assert args[0] is ErrorLevel.SYSTEM_ERROR
         assert "動画処理中にエラーが発生" in args[1]
         assert isinstance(args[2], ValueError)
+
+
+def test_edge_10(capsys):
+    """
+    input: settings={"name_mapping": None}（YAML空値）、build_name_mapperがmapperを返す
+    expected: 定義ファイル表示行で AttributeError にならず、既定ファイル名 name_mapping.json が表示される
+    """
+    mapper = mock.Mock(warnings=[], unmapped_names=[],
+                       unmapped_action="suggest")
+    settings = {"name_mapping": None}
+    with _mocks(settings=settings) as m:
+        m["mock_bnm"].return_value = mapper
+        ret = process_video(video_path="v.mp4", settings=settings)
+        assert ret == {}
+        out = capsys.readouterr().out
+        assert "名前マッピングを適用中（定義ファイル:" in out
+        assert "name_mapping.json" in out
+
+
+def test_edge_11(capsys):
+    """
+    input: settings の name_mapping.file が相対パス、data_path が解決済み絶対パスを返す（exe 環境再現）
+    expected: 表示される定義ファイルパスが解決済みパス（data_path の戻り値）と一致する
+    """
+    resolved = r"C:\Program Files\App\_internal\config\name_mapping.json"
+    mapper = mock.Mock(warnings=[], unmapped_names=[],
+                       unmapped_action="suggest")
+    settings = {"name_mapping": {"enable": True,
+                                 "file": "config/name_mapping.json"}}
+    with _mocks(settings=settings) as m, \
+            mock.patch("cli.main.data_path", return_value=resolved):
+        m["mock_bnm"].return_value = mapper
+        ret = process_video(video_path="v.mp4", settings=settings)
+        assert ret == {}
+        out = capsys.readouterr().out
+        assert f"定義ファイル: {resolved}）" in out

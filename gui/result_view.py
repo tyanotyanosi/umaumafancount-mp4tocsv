@@ -1,5 +1,4 @@
 import customtkinter as ctk
-from typing import Optional
 
 
 class ResultTableView(ctk.CTkFrame):
@@ -48,12 +47,3 @@ class ResultTableView(ctk.CTkFrame):
             label_count.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
 
             self.entries.append(row_frame)
-
-    def clear(self):
-        for entry in self.entries:
-            entry.destroy()
-        self.entries.clear()
-        self.data = {}
-
-    def get_selected(self) -> Optional[tuple]:
-        return None

@@ -2,27 +2,28 @@
 
 Specification: docs/00-Architecture/gui_main_window__MainWindow__load_settings.yaml
 
-``_load_settings`` reads the settings file at ``data_path("config/settings.yaml")``:
-if the file does not exist it returns ``{}``; if it exists it imports the ``yaml``
-module (dynamic import inside the function) and returns ``yaml.safe_load(f) or {}``
-(falsy parse results such as ``None``, an empty dict, or ``0`` become ``{}``).
+``_load_settings`` delegates to ``src.utils.settings.load_settings()``:
+it reads the settings file resolved by ``data_path("config/settings.yaml")``
+and returns ``yaml.safe_load(f) or {}`` (falsy parse results such as
+``None``, an empty dict, or ``0`` become ``{}``; non-dict truthy results
+such as a list also become ``{}``). When the file is missing, empty,
+invalid YAML (OSError / UnicodeDecodeError / yaml.YAMLError), it emits a
+warning log and returns ``{}`` so the GUI keeps running (behaviour change:
+previously invalid YAML propagated and crashed ``MainWindow.__init__``).
 ``self`` is not used in the function body.
 
 Mocked / stand-in dependencies (per the test-generation rules): the
 ``MainWindow`` instance is created without running ``__init__``
 (``object.__new__``); ``data_path`` is patched (wherever it is bound:
-``src.utils.app_paths`` and ``gui.main_window``) to return a path inside a
-temporary directory, and the settings file content is written per test.
+``src.utils.app_paths``, ``src.utils.settings`` and ``gui.main_window``)
+to return a path inside a temporary directory, and the settings file
+content is written per test.
 
 ``errors`` section of the spec (documented here only, NOT tested, per the
 test-generation rules):
 
-- condition: ファイル内容が不正な YAML である
-  behavior: yaml.safe_load により yaml.YAMLError（またはその派生種別）が発生し外へ伝播する（コード側は捕捉しない）
-- condition: ファイルが有効な UTF-8 でない
-  behavior: 読み取り時の UnicodeDecodeError が外へ伝播する
-- condition: ファイルが存在するが権限などで開けない
-  behavior: open 時の OSError（PermissionError 等）が外へ伝播する
+- condition: ファイルのバイト列が有効な UTF-8 ではない
+  behavior: 読み取り時の UnicodeDecodeError は load_settings で捕捉され、警告ログを出して {} を返す（伝播しない）
 """
 
 import contextlib
@@ -43,8 +44,12 @@ def _make_self():
 def _patched_data_path(settings_file):
     """Patch ``data_path`` (wherever it is bound) to return ``settings_file``."""
     import src.utils.app_paths as app_paths
+    import src.utils.settings as settings_mod
 
-    patches = [mock.patch.object(app_paths, "data_path", return_value=settings_file)]
+    patches = [
+        mock.patch.object(app_paths, "data_path", return_value=settings_file),
+        mock.patch.object(settings_mod, "data_path", return_value=settings_file),
+    ]
     if hasattr(gui_main_window, "data_path"):
         patches.append(
             mock.patch.object(gui_main_window, "data_path", return_value=settings_file)
@@ -118,15 +123,44 @@ def test_edge_04():
     assert result == {"a": 1, "b": 2}
 
 
-def test_edge_05():
+def test_edge_05(caplog):
     """
     input: 設定ファイルが存在し、内容が YAML シーケンス
-    expected: 解析された list をそのまま返す（dict ではない）
+    expected: dict でないため警告ログを出して {} を返す
     """
     self = _make_self()
     tmp_path = Path(tempfile.mkdtemp())
     settings_file = _write_settings(tmp_path, "- 1\n- 2\n")
     with _patched_data_path(settings_file):
         result = self._load_settings()
-    assert result == [1, 2]
-    assert not isinstance(result, dict)
+    assert result == {}
+    assert "設定ファイルの形式が不正です" in caplog.text
+
+
+def test_edge_06(caplog):
+    """
+    input: 設定ファイルが存在し、内容が不正な YAML（挙動変更: クラッシュせず続行する）
+    expected: 例外を送出せず、警告ログを出して {} を返す
+    """
+    self = _make_self()
+    tmp_path = Path(tempfile.mkdtemp())
+    settings_file = _write_settings(tmp_path, "a: b: c\n")
+    with _patched_data_path(settings_file):
+        result = self._load_settings()
+    assert result == {}
+    assert "設定ファイルの読み込みに失敗しました" in caplog.text
+
+
+def test_edge_07(caplog):
+    """
+    input: 設定ファイルが存在するが読み込み時に OSError が発生する（open が失敗する）
+    expected: 例外を送出せず、警告ログを出して {} を返す
+    """
+    self = _make_self()
+    tmp_path = Path(tempfile.mkdtemp())
+    settings_file = _write_settings(tmp_path, "a: 1\n")
+    with _patched_data_path(settings_file), \
+            mock.patch("builtins.open", side_effect=OSError("boom")):
+        result = self._load_settings()
+    assert result == {}
+    assert "設定ファイルの読み込みに失敗しました" in caplog.text

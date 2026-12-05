@@ -1,5 +1,5 @@
 import cv2
-from typing import Optional
+import numpy as np
 
 
 class VideoReader:
@@ -19,13 +19,7 @@ class VideoReader:
         """FPSを取得"""
         return self.cap.get(cv2.CAP_PROP_FPS)
 
-    def get_resolution(self) -> tuple[int, int]:
-        """解像度 (幅, 高さ) を取得"""
-        width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        return (width, height)
-
-    def read_frame(self) -> Optional[object]:
+    def read_frame(self) -> np.ndarray | None:
         """1フレーム読み込み"""
         ret, frame = self.cap.read()
         if not ret:

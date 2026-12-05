@@ -13,9 +13,9 @@ Specification: docs/00-Architecture/gui_main_window__MainWindow__on_video_proces
 - ``interval = 0.0`` if ``diff_only`` is true, otherwise
   ``interval = float(self.settings`` の ``video.frame_interval``、既定 1.0``)``
 - ``ocr_engine = str(self.settings`` の ``ocr.engine``、既定 "meiki")``
-- imports ``threading`` locally; the remaining body (line 130 onwards)
-  is unconfirmed per the spec, so no return value / final UI state is
-  guaranteed
+- uses the module-level ``threading`` import; the remaining body (line
+  130 onwards) is unconfirmed per the spec, so no return value / final
+  UI state is guaranteed
 
 The method touches GUI widgets and ``threading``, so the tests below
 build a bare instance with ``MainWindow.__new__(MainWindow)`` (skipping
@@ -35,7 +35,9 @@ test-generation rules):
 - condition: self.settings["video"] が存在するが None または非 dict
   behavior: AttributeError（非 dict への .get 呼び出し）
 - condition: diff_only が偽で、self.settings["video"]["frame_interval"] が float 変換不能（非数値文字列・None など）
-  behavior: ValueError または TypeError（float() 変換で送出）
+  behavior: ValueError / TypeError は発生せず既定値 1.0 にフォールバックし、status_label に警告が表示される（test_edge_07 / 回帰テストで検証）
+- condition: threading.Thread の生成または start() が例外を送出
+  behavior: 捕捉し btn_process を再有効化してエラー表示する。例外は伝播しない（test_thread_start_failure_regression で検証）
 - condition: self.status_label または self.video_preview.btn_process が存在しない
   behavior: 参照時点の AttributeError
 """
@@ -167,8 +169,26 @@ def test_edge_06():
 def test_edge_07():
     """
     input: self.settings == {"video": {"frame_interval": "abc"}}（diff_only は偽）
-    expected: ValueError（float("abc") の変換失敗）
+    expected: ValueError は発生せず既定値 1.0 にフォールバックする。ステータスラベルに警告が表示され、ワーカースレッドは起動するため btn_process は disabled のまま（回帰: 非数値設定でのボタン恒久 disabled 防止）
     """
     window = _make_window({"video": {"frame_interval": "abc"}})
-    with pytest.raises(ValueError):
+    with mock.patch("threading.Thread") as mock_thread:
         window._on_video_process("v.mp4")
+    mock_thread.assert_called_once()
+    assert "警告" in window.status_label.text
+    assert "frame_interval" in window.status_label.text
+    assert window.video_preview.btn_process.state == "disabled"
+
+
+def test_thread_start_failure_regression():
+    """
+    input: threading.Thread(...).start() が RuntimeError を送出する
+    expected: 例外は伝播せず、btn_process が "normal" に再有効化され、ステータスラベルにエラーが表示される（ボタン恒久 disabled の防止）
+    """
+    window = _make_window({})
+    bad_thread = mock.MagicMock()
+    bad_thread.start.side_effect = RuntimeError("can't start new thread")
+    with mock.patch("threading.Thread", return_value=bad_thread):
+        window._on_video_process("v.mp4")
+    assert window.video_preview.btn_process.state == "normal"
+    assert "エラー" in window.status_label.text

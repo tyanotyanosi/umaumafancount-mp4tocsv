@@ -7,7 +7,8 @@ Specification: docs/00-Architecture/cli_main__build_name_mapper.yaml
 it returns ``None`` (maintaining the current behavior of counting while
 detected):
 
-- ``nm = (settings or {}).get('name_mapping', {})``
+- ``nm = (settings or {}).get('name_mapping') or {}`` (a None value is
+  normalized to ``{}``)
 - if ``no_name_mapping`` is True, or ``nm.get('enable', False)`` is
   falsy, return ``None``
 - ``path = name_mapping_file`` if truthy, otherwise the ``'file'`` value
@@ -181,5 +182,22 @@ def test_edge_06():
             unmapped_action="skip",
             warn_on_approx=False)
         assert ret is mock_mapper.return_value
+    finally:
+        _stop(*patches)
+
+
+def test_edge_07():
+    """
+    input: settings={'name_mapping': None}（YAMLの空値）, name_mapping_file=None, no_name_mapping=False
+    expected: Noneを返す（AttributeErrorを送出しない）。マッピングファイルは読み込まれない。
+    """
+    patches = _mocks()
+    try:
+        mock_dp, mock_loader, mock_mapper, mock_ensure = patches
+        ret = build_name_mapper({"name_mapping": None}, None, False)
+        assert ret is None
+        mock_loader.load_mapping.assert_not_called()
+        mock_dp.assert_not_called()
+        mock_mapper.assert_not_called()
     finally:
         _stop(*patches)

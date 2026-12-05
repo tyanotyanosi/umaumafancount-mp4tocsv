@@ -28,8 +28,12 @@ from src.video.card_detector import CardDetector
 
 
 def load_settings() -> dict:
-    with open(ROOT / "config" / "settings.yaml", "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    try:
+        with open(ROOT / "config" / "settings.yaml", "r", encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    except FileNotFoundError:
+        # 設定ファイル不在の環境でもデフォルト値（CardDetector 側）で動く
+        return {}
 
 
 def to_golden_cards(cards):
@@ -38,10 +42,13 @@ def to_golden_cards(cards):
         fb = None
         if c.fan_box is not None:
             fb = [int(c.fan_box[0]), int(c.fan_box[1]), int(c.fan_box[2]), int(c.fan_box[3])]
+        nb = None
+        if c.name_box is not None:
+            nb = [int(c.name_box[0]), int(c.name_box[1]), int(c.name_box[2]), int(c.name_box[3])]
         out.append([
             c.role,
             [int(c.badge_box[0]), int(c.badge_box[1]), int(c.badge_box[2]), int(c.badge_box[3])],
-            [int(c.name_box[0]), int(c.name_box[1]), int(c.name_box[2]), int(c.name_box[3])],
+            nb,
             fb,
         ])
     return out
@@ -82,7 +89,8 @@ def main():
 
     # 旧ゴールデンとの差分を報告（あれば）
     if EXPECTED.exists():
-        old = json.load(open(EXPECTED, encoding="utf-8"))
+        with open(EXPECTED, "r", encoding="utf-8") as f:
+            old = json.load(f)
         if old != golden:
             print(f"\n注意: 既存のゴールデンと検出結果が異なる（上書きします）。")
         else:

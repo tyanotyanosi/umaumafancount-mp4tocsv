@@ -6,9 +6,10 @@ Specification: docs/00-Architecture/src_parser_name_mapper__NameMapper_map.yaml
 exact (user_names aliases) -> exact (raw_to_user) -> approximate
 (distance <= threshold) -> no match, and returns a ``MappedName``:
 
-1. exact (user_names aliases): scan ``self.user_names`` in dict
-   insertion order as (user_name, entry); for the first user_name
-   whose ``entry.get("aliases", [])`` contains raw_name, return
+1. exact (user_names aliases): look up raw_name in the
+   ``alias -> user_name`` dict built in ``__init__`` (setdefault, so on
+   duplicates the first user_name in ``user_names`` insertion order
+   wins, matching the old linear-scan priority); on a hit return
    ``MappedName(user_name, raw_name, True, 'exact', raw_name, None)``
 2. exact (raw_to_user): if step 1 did not return and
    ``raw_name in self.raw_to_user``, return

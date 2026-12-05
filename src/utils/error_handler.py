@@ -1,12 +1,10 @@
 import logging
 from enum import Enum
-from typing import Optional
 
 
 class ErrorLevel(Enum):
     USER_ERROR = "user"
     SYSTEM_ERROR = "system"
-    LOG_ERROR = "log"
 
 
 class ErrorHandler:
@@ -32,11 +30,9 @@ class ErrorHandler:
             self.logger.addHandler(file_handler)
             self.logger.addHandler(console_handler)
 
-    def handle(self, level: ErrorLevel, message: str, exc: Optional[Exception] = None):
+    def handle(self, level: ErrorLevel, message: str, exc: Exception | None = None):
         """エラー処理"""
         if level == ErrorLevel.USER_ERROR:
-            self.logger.warning(f"[USER] {message}")
+            self.logger.warning("[USER] %s", message)
         elif level == ErrorLevel.SYSTEM_ERROR:
-            self.logger.error(f"[SYSTEM] {message}", exc_info=exc)
-        elif level == ErrorLevel.LOG_ERROR:
-            self.logger.debug(f"[LOG] {message}")
+            self.logger.error("[SYSTEM] %s", message, exc_info=exc)

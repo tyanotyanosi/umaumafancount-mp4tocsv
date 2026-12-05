@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 from datetime import datetime
-from typing import Optional
 
 
 class JSONWriter:
@@ -10,7 +9,7 @@ class JSONWriter:
     def __init__(self, output_dir: str = "output/json"):
         self.output_dir = output_dir
 
-    def write(self, data: dict, filename: Optional[str] = None) -> str:
+    def write(self, data: dict, filename: str | None = None) -> str:
         """
         JSONファイルに出力
 

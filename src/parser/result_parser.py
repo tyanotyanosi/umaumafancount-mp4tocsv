@@ -1,6 +1,5 @@
 import re
 from collections import Counter
-from typing import Optional
 
 from src.parser.name_mapper import NameMapper
 
@@ -57,7 +56,7 @@ class ResultParser:
 
         return None
 
-    def _correct_digit_confusion(self, s: str) -> Optional[str]:
+    def _correct_digit_confusion(self, s: str) -> str | None:
         """数字文脈（カンマ+数字の混合文字列）の混同文字を数字へ置換。
         置換後も数字以外（[非 0-9, . 空白]）が残る文字列は棄却（None 返却）"""
         corrected = ''.join(
@@ -78,7 +77,7 @@ class ResultParser:
             return None
         return self._parse_number(corrected)
 
-    def parse_batch(self, frame_results: list, mapper: Optional[NameMapper] = None) -> dict:
+    def parse_batch(self, frame_results: list, mapper: NameMapper | None = None) -> dict:
         """
         フレーム単位のカードOCR結果を多数決で統合
 
@@ -116,11 +115,11 @@ class ResultParser:
             for card in cards:
                 if not isinstance(card, dict):
                     continue
-                name_raw = card.get("name", card.get("name_raw"))
+                name_raw = card.get("name") or card.get("name_raw")
                 name = self._clean_user_name(name_raw or "")
                 if not name:
                     continue
-                fans_raw = card.get("fans", card.get("fans_raw"))
+                fans_raw = card.get("fans") or card.get("fans_raw")
                 count = self._parse_fan_text(fans_raw or "")
                 if count is None:
                     continue

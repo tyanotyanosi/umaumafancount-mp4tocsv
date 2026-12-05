@@ -12,8 +12,7 @@ class MeikiOCRWrapper(OCRBase):
 
     def recognize(self, image) -> str:
         """画像から文字を認識"""
-        results = self.engine.run_ocr(image, det_threshold=self.det_threshold, rec_threshold=self.rec_threshold)
-        return '\n'.join(line['text'] for line in results if line['text'])
+        return '\n'.join(line['text'] for line in self.recognize_with_confidence(image))
 
     def recognize_with_confidence(self, image) -> list:
         """信頼度付きで文字を認識"""

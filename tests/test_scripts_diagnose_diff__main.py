@@ -7,7 +7,8 @@ against the previous frame for all frames, and prints the simulation
 results of two keep/skip decisions (previous-frame comparison and
 last-kept comparison, both with threshold 0.1):
 
-- ``cap = cv2.VideoCapture(VIDEO)`` and
+- ``cap = cv2.VideoCapture(VIDEO)``; if ``cap.isOpened()`` is false,
+  ``raise SystemExit`` (video cannot be opened); otherwise
   ``fps = cap.get(cv2.CAP_PROP_FPS)``
 - loop reading frames with ``cap.read()``; stop when ret is False,
   otherwise grayscale via ``gray(frame)``
@@ -39,13 +40,14 @@ counted; the real ``VIDEO`` file is never opened. ``gray`` and
 ``errors`` section of the spec (documented here only, NOT tested, per
 the test-generation rules):
 
-- condition: VIDEOファイルが存在しない、または読込不能
-  behavior: 例外は送出されず、cap.read()が(False, ...)を返すためループが即座に終了し "全フレーム: 0" と両keep=0が出力される
+- condition: VIDEOファイルが存在しない、または読込不能（cap.isOpened() が偽）
+  behavior: SystemExit が送出される（"全フレーム: 0" として正常終了扱いにはならない。回帰テストで検証）
 - condition: fpsを取得できない（cap.getが0を返す）
   behavior: 例外は送出されず、出力は {fps:.2f} で書式化されるため0の場合は "(fps=0.00)" となる
 """
 
 import numpy as np
+import pytest
 from unittest import mock
 
 from scripts.diagnose_diff import main
@@ -55,12 +57,16 @@ class _FakeCap:
     """Stand-in cv2.VideoCapture handle with a scripted frame
     sequence and call counters."""
 
-    def __init__(self, fps, frames):
+    def __init__(self, fps, frames, opened=True):
         self.fps = fps
         self.frames = frames
+        self.opened = opened
         self._pos = 0
         self.read_count = 0
         self.released = False
+
+    def isOpened(self):
+        return self.opened
 
     def get(self, prop):
         return self.fps
@@ -174,3 +180,16 @@ def test_edge_04(capsys):
     )
     assert cap.released is True
     assert cap.read_count == 3
+
+
+def test_open_failure_regression(capsys):
+    """
+    input: 'cap.isOpened() が偽（VIDEO を開けない: パス誤・ファイル破損など）'
+    expected: 'SystemExit が送出される（"全フレーム: 0" として正常終了扱いにならず、明確に失敗する）。フレームは読まれない'
+    """
+    cap = _FakeCap(27.5, [], opened=False)
+    with mock.patch("scripts.diagnose_diff.cv2.VideoCapture",
+                    return_value=cap):
+        with pytest.raises(SystemExit):
+            main()
+    assert cap.read_count == 0

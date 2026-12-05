@@ -10,8 +10,8 @@ signature: ``def _as_box(self, c, s: float = 1.0) -> tuple``
   behavior: c[1] のアクセスで IndexError
 - condition: c がインデックスアクセス不可（例 c=100、c=None）
   behavior: c[0] のアクセスで TypeError
-- condition: s が非数値かつ s != 1.0（例 s='0.5'、s=None）
-  behavior: 124 * s の評価で TypeError
+- condition: s が非数値（例 s='0.5'、s=None）
+  behavior: BADGE_W * s の評価で TypeError
 """
 
 from src.video.card_detector import CardDetector
@@ -84,7 +84,7 @@ def test_edge_06():
 def test_edge_07():
     """edge_case:
     input: c=(5, 5)、s=True
-    expected: True == 1.0 であるため s == 1.0 の分岐に入り (5, 5, 124, 37) を返す
+    expected: True == 1.0 であり int(124 * True) = 124 となるため (5, 5, 124, 37) を返す
     """
     detector = _make_detector()
     assert detector._as_box((5, 5), True) == (5, 5, 124, 37)

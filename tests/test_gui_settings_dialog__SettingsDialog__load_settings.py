@@ -2,18 +2,14 @@
 
 Specification: docs/00-Architecture/gui_settings_dialog__SettingsDialog__load_settings.yaml
 
-``_load_settings`` reads the settings file pointed to by
-``self.settings_file``, parses it as YAML, and returns the parse result
-(``{}`` when the file is missing or the result is falsy):
+``_load_settings`` delegates to
+``src.utils.settings.load_settings(self.settings_file)``: it reads the
+settings file pointed to by ``self.settings_file``, parses it as YAML, and
+returns the parse result (``{}`` when the file is missing, the parse result
+is falsy or not a dict, or loading fails with OSError / UnicodeDecodeError
+/ yaml.YAMLError -- a warning log is emitted in the latter cases).
 
-- Step 1: if ``self.settings_file.exists()`` is False, return ``{}``
-  immediately
-- Step 2: if it exists, open the file with mode 'r', encoding utf-8
-- Step 3: parse with ``yaml.safe_load(f)``; if the result is falsy return
-  ``{}``, otherwise return the result as-is
-
-The return value is not guaranteed to be a dict (a truthy non-mapping YAML
-value is returned as-is).
+The return value is always a dict.
 
 Mocked / stand-in dependencies (per the test-generation rules): the
 ``SettingsDialog`` instance is created without running ``__init__``
@@ -24,16 +20,13 @@ runs real.
 ``errors`` section of the spec (documented here only, NOT tested, per the
 test-generation rules):
 
-- condition: "設定ファイルが存在するが不正な YAML（構文エラー）"
-  behavior: "yaml.YAMLError のサブクラス（例 yaml.parser.ParserError）が呼び出し側に伝播する（本関数では捕捉されない）"
-- condition: "設定ファイルが存在するが開けない（権限不足・デバイスエラー等）"
-  behavior: "OSError のサブクラス（例 PermissionError）が呼び出し側に伝播する"
 - condition: "ファイルのバイト列が有効な UTF-8 ではない"
-  behavior: "UnicodeDecodeError が呼び出し側に伝播する"
+  behavior: "UnicodeDecodeError は load_settings で捕捉され、警告ログを出して {} を返す（伝播しない）"
 """
 
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from gui.settings_dialog import SettingsDialog
 
@@ -119,15 +112,44 @@ def test_edge_06():
     assert self._load_settings() == {}
 
 
-def test_edge_07():
+def test_edge_07(caplog):
     """
     input: ファイルの内容が 'hello'（truthy な非 mapping スカラー）
-    expected: 'hello' をそのまま返す（dict ではない）
+    expected: dict でないため警告ログを出して {} を返す
     """
     tmp = Path(tempfile.mkdtemp())
     settings_file = tmp / "settings.yaml"
     settings_file.write_text("hello", encoding="utf-8")
     self = _make_self(settings_file)
     ret = self._load_settings()
-    assert ret == "hello"
-    assert not isinstance(ret, dict)
+    assert ret == {}
+    assert "設定ファイルの形式が不正です" in caplog.text
+
+
+def test_edge_08(caplog):
+    """
+    input: 設定ファイルが存在するが不正な YAML（構文エラー、挙動変更: 伝播せず続行する）
+    expected: 例外を送出せず、警告ログを出して {} を返す
+    """
+    tmp = Path(tempfile.mkdtemp())
+    settings_file = tmp / "settings.yaml"
+    settings_file.write_text("a: b: c\n", encoding="utf-8")
+    self = _make_self(settings_file)
+    ret = self._load_settings()
+    assert ret == {}
+    assert "設定ファイルの読み込みに失敗しました" in caplog.text
+
+
+def test_edge_09(caplog):
+    """
+    input: 設定ファイルが存在するが開けない（open が OSError を送出、挙動変更: 伝播せず続行する）
+    expected: 例外を送出せず、警告ログを出して {} を返す
+    """
+    tmp = Path(tempfile.mkdtemp())
+    settings_file = tmp / "settings.yaml"
+    settings_file.write_text("a: 1\n", encoding="utf-8")
+    self = _make_self(settings_file)
+    with mock.patch("builtins.open", side_effect=OSError("boom")):
+        ret = self._load_settings()
+    assert ret == {}
+    assert "設定ファイルの読み込みに失敗しました" in caplog.text
